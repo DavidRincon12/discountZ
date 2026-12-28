@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from collections import deque
+from dataclasses import replace
 from datetime import date, timedelta
 
 import psycopg
@@ -23,11 +24,14 @@ from discountz.app.maintenance import (
 )
 from discountz.app.render import render_daily
 from discountz.config import Canary, load_params
+from discountz.domain.errors import ParseError
 from discountz.domain.health import BreakerState
-from discountz.domain.model import AlertKind, Maturity
+from discountz.domain.model import AlertKind, ListingRef, Maturity
+from discountz.domain.money import Currency, Money
 from discountz.domain.scheduling import Task
 from discountz.infra import db as repo
 from discountz.infra.http import FakeHttp, PacedClient
+from discountz.sources.base import ListingFailed, ListingFound, ListingGone, ListingOutcome
 from discountz.sources.fixtures import load_fixture
 from discountz.sources.vtex import STORES, VtexSource
 from tests.factories import offer
@@ -190,6 +194,75 @@ def test_out_of_range_canary_puts_source_in_quarantine(db: psycopg.Connection) -
     assert run.breaker.quarantine_cycles == 3
     row = db.execute("SELECT canary_ok FROM discountz.source WHERE code = 'exito'").fetchone()
     assert row == (False,)
+
+
+class _Answers(VtexSource):
+    """Éxito con las respuestas de sus canarios ya escritas."""
+
+    def __init__(self, *outcomes: ListingOutcome) -> None:
+        super().__init__(STORES["exito"])
+        self.outcomes = list(outcomes)
+
+    def fetch_listings(self, ctx: object, refs: object) -> list[ListingOutcome]:
+        return self.outcomes
+
+
+def _probe(conn: psycopg.Connection, *outcomes: ListingOutcome) -> SourceRun:
+    """Lee los canarios `1`, `2`… (rango 100.000 a 200.000) con el breaker a prueba."""
+    params, rnd = load_params(), random.Random(1)
+    budget = params.budgets["exito"]
+    paced = PacedClient(
+        FakeHttp({}), budget, lambda s: None, lambda: 0.0, rnd, lambda r: None, source="exito"
+    )
+    canaries = [
+        Canary("exito", str(i), "canario", 100_000, 200_000) for i in range(1, len(outcomes) + 1)
+    ]
+    run = SourceRun(
+        _Answers(*outcomes),
+        paced,
+        budget,
+        BreakerState("open", T, 3, 1, 0, 0, T - DAY, "parse"),
+        deque([Task("canary", "exito", ())]),
+    )
+    interval = timedelta(minutes=15)
+    Collector(conn, T, params, {"exito": canaries}, rnd, lambda: 0.0, 1e9, interval).run([run])
+    return run
+
+
+def _found(sku: str, price: int | None) -> ListingFound:
+    money = None if price is None else Money(price, Currency.COP)
+    return ListingFound(replace(offer(external_id=sku), price=money, in_stock=price is not None))
+
+
+SOLD_OUT = _found("1", None)
+GONE = ListingGone(ListingRef("exito", "1"))
+FAILED = ListingFailed(ListingRef("exito", "1"), ParseError("format"))
+
+
+@pytest.mark.parametrize("outcome", [SOLD_OUT, GONE])
+def test_sold_out_canary_keeps_the_source_healthy(
+    db: psycopg.Connection, outcome: ListingOutcome
+) -> None:
+    """Agotado o retirado no es un formato roto: la tienda respondió. Éxito quedó sin rastreo
+    dos semanas porque se agotó su canario."""
+    run = _probe(db, outcome)
+    assert run.canary_ok is True
+    assert run.breaker.state == "closed"
+    row = db.execute("SELECT canary_ok FROM discountz.source WHERE code = 'exito'").fetchone()
+    assert row == (True,)
+
+
+def test_sold_out_canary_does_not_hide_the_other_one(db: psycopg.Connection) -> None:
+    assert _probe(db, SOLD_OUT, _found("2", 150_000)).canary_ok is True
+    broken = _probe(db, SOLD_OUT, _found("2", 900_000))
+    assert broken.canary_ok is False
+    assert broken.breaker.state == "open"
+
+
+def test_unreadable_canary_is_still_a_failure(db: psycopg.Connection) -> None:
+    run = _probe(db, FAILED)
+    assert run.canary_ok is False
+    assert run.breaker.state == "open"
 
 
 # ───────────── Catálogo (spec del rastreo §7.2 y §8)

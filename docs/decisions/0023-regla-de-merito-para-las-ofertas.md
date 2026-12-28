@@ -1,0 +1,43 @@
+# 0023. Pasar las ofertas de canales por una regla de mérito con motivo
+
+- Fecha: 2026-12-28
+- Estado: Aceptada
+
+## Contexto
+
+David recibía ~260 ofertas al día y más de la mitad era basura: genéricas, muy baratas, repetidas o
+que no se pueden comprar desde Colombia. Los filtros que había (perfil de temas, ADR 0013, y tope de
+50 por fuente, ADR 0012) deciden por tema y por cantidad, no por calidad. Se revisaron 4.268 tarjetas
+reales (1.807 del rastreo en 30 días y 2.461 de canales en 14).
+
+## Decisión
+
+Cada oferta de canal pasa por una lista corta de preguntas de sí o no (`domain/merit.py`), en orden y con
+motivo: se puede comprar desde Colombia, su tema va en tarjeta, cuesta lo mínimo, no es de un grupo
+excluido, tiene votos suficientes (Slickdeals), es de una marca conocida (salvo que la venda una tienda
+de Colombia en pesos) y su marca no llenó ya sus 2 tarjetas del día. Un interés de David salta todo menos
+la primera. Pisos, exclusiones y marcas están en `config/topics.toml`. Lo descartado queda visto y no va
+al resumen de la noche; el log `channel_filtered` cuenta cada motivo.
+
+En el rastreo: un «error de precio» exige estar por debajo del mínimo ya visto y 14 días de historia, la
+misma rebaja no vuelve en 30 días, y eBay sale solo con un interés y desde US$50.
+
+## Alternativas consideradas
+
+- Solo subir precio y bajar el tope: una línea · no quita lo genérico de US$20 a 60, que es la mayoría ·
+  costo de revertir nulo.
+- Puntaje por marca, precio, cupón y votos: más matiz · nadie puede decir por qué salió o no una oferta y
+  los pesos se ajustan a ciegas · costo de revertir medio.
+- Un modelo de lenguaje que clasifique cada título: entiende mejor · cuesta dinero o una clave más y rompe
+  «costo $0» · costo de revertir medio.
+
+## Consecuencias
+
+Se gana un grupo de ~105 ofertas al día que se puede leer y un filtro que se ajusta sin tocar código. Se
+sacrifica la marca desconocida buena que no toca un interés, y la lista de marcas hay que ampliarla a mano.
+
+## Cuándo revisar
+
+- Se sostiene con (hoy): ~250 publicaciones de canales al día, ~200 marcas en la lista.
+- Revisar si: salen menos de 60 o más de 150 al día durante una semana, o David pide de vuelta ofertas que
+  `no_brand` está quitando.

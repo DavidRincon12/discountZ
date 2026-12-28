@@ -283,15 +283,14 @@ class Collector:
         refs = [ListingRef(r.code, c.external_id) for c in items]
         outcomes = r.source.fetch_listings(self.ctx(r), refs)
         ok = True
+        stale = False  # agotado o retirado: la tienda respondió bien, solo hay que cambiarlo
         for c, out in zip(items, outcomes, strict=True):
             if isinstance(out, ListingFailed):
                 self.on_error(r, out.error)
                 ok = False
-            elif (
-                not isinstance(out, ListingFound)
-                or out.offer.price is None
-                or not c.in_range(out.offer.price.minor)
-            ):
+            elif not isinstance(out, ListingFound) or out.offer.price is None:
+                stale = True
+            elif not c.in_range(out.offer.price.minor):
                 ok = False
         r.canary_ok = ok
         if not ok:  # fuera de rango: posible cambio de formato ⇒ cuarentena (spec §4.7)
@@ -300,7 +299,8 @@ class Collector:
         db.record_canary(self.conn, r.code, ok, self.now)
         if half_open:
             self.breaker_event(r, BreakerEvent.PROBE_OK if ok else BreakerEvent.PROBE_FAIL)
-        event(log, "canary", source=r.code, status="ok" if ok else "out_of_range")
+        status = "out_of_range" if not ok else "stale" if stale else "ok"
+        event(log, "canary", source=r.code, status=status)
 
     def _listings(self, r: SourceRun, listing_ids: Sequence[int]) -> None:
         refs_by_id = db.listing_refs(self.conn, listing_ids)
