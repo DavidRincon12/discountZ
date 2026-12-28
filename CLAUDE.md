@@ -62,13 +62,14 @@ Estado actual, siguiente paso y pendientes en `docs/estado.md`: léelo al empeza
 - Fixtures marcadas con `"nota"` en su `.meta.json` son sintéticas (la búsqueda de Newegg, que da CAPTCHA en todas las redes probadas, y las de las API de Best Buy y Walmart hasta grabarlas con las claves de David). `record-fixture` no sigue redirecciones: grabar la URL final.
 - Rastreo con el breaker ya abierto al empezar: `crawl_done status=breaker_open`, exit 0 (antes `blocked`/exit 4 daba un correo rojo por hora). También la prueba tras el backoff que vuelve a recibir el bloqueo (reabre el breaker). Solo un bloqueo nuevo, con el breaker cerrado y sin disparos en las últimas 24 h (`trips` = 0), sale `blocked`/exit 4: sin canario (MeLi, Alkosto…) el ciclo cierra el breaker sin probar y esa corrida sigue siendo la prueba; el aviso de una fuente caída sigue yendo por Telegram (salud de fuentes).
 
-## Reglas de David (prevalecen sobre las skills, incluida superpowers)
+## Reglas de David (prevalecen sobre las skills, incluidas superpowers y Ponytail)
 - Autoría: todo a nombre de David Santiago Rincón Bautista <davidsantiagorb@ufps.edu.co>, sin `Co-Authored-By`, `Claude-Session` ni menciones a IA. `.claude/hooks/git-guard.sh` fija la identidad al iniciar sesión; antes de push, `bash .claude/hooks/git-guard.sh check`.
 - Idioma: todo lo redactado en español (commits, PRs, issues, comentarios, docs, specs y planes). En inglés solo los identificadores, el tipo de commit y los encabezados estructurales de superpowers (`### Task N:`). El texto del producto va en el idioma de su audiencia (ver Convenciones).
 - Commits `tipo(alcance): descripción en español`; PRs con la plantilla del repo y Squash and merge; nada de push a `main` ni force-push sin confirmación.
-- Proceso: superpowers. Las tareas triviales (typo, texto, formato, renombrar o un cambio que David ya especificó) van directo, sin brainstorming ni plan. Todo cambio de comportamiento lleva primero su prueba que falla (TDD estricto).
+- Proceso: superpowers. Solo un typo, un texto, un formato o un renombre van directo, sin brainstorming ni plan; todo cambio de lógica los lleva, aunque David lo haya especificado (entonces el brainstorming es corto). Todo cambio de comportamiento lleva primero su prueba que falla (TDD estricto).
+- Ponytail: decide cuánto código escribir, no la estructura, las pruebas, el proceso ni el idioma. Lo que piden estas reglas y las skills cuenta como pedido. Atajos con `shortcut:` en inglés y el resto en español.
 - Ejecución de planes: Native por defecto; subagentes solo en planes largos o riesgosos. El plan se commitea al aprobarlo.
 - Ramas: en local, una rama `feat/…` (o `fix/`, `docs/`…) creada antes del commit del spec; worktree solo si David lo pide. En la nube (`CLAUDE_CODE_REMOTE=true`), solo la rama de la sesión: sin worktrees ni ramas nuevas, salvo la rama local de un spike, que no se publica.
 - Una decisión de arquitectura de un spec aprobado va como ADR en `docs/decisions/`, en la primera tarea del plan.
 - Leer este archivo antes de explorar el código y actualizarlo en 1-2 líneas cuando cambie la estructura o aparezca un gotcha.
-- Skills: al empezar cualquier desarrollo, y antes de cualquier skill de superpowers, invoca `desarrollo-senior`, `arquitectura-y-datos` y `calidad-y-seguridad` (y `preparar-repo` si falta git-guard o `CLAUDE.md`). Tras una compactación, vuelve a invocarlas.
+- Skills: `desarrollo-senior`, `arquitectura-y-datos`, `calidad-y-seguridad`, `preparar-repo` y superpowers.
