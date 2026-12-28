@@ -209,6 +209,8 @@ def _run_one(
     ordered = source.descriptor.ordered_ids
     cursor = db.get_channel_cursor(conn, r.code)
     after = cursor.last_id if cursor is not None and ordered else None
+    if cursor is not None and now - cursor.updated_at > MAX_AGE:
+        after = None  # lo que sigue al cursor no se deja leer o ya es viejo: se lee lo último
     pages, clean = _fetch(r, source, after, now, rnd, deadline, step.credentials)
     if not pages:
         return

@@ -212,6 +212,30 @@ def test_old_posts_are_marked_read_not_sent(db: psycopg.Connection) -> None:
     assert result.skipped == 1
 
 
+def test_stale_cursor_reads_the_latest_page(db: psycopg.Connection) -> None:
+    """Una página que no se puede leer dejó a DescuentosTech pidiéndola un mes y medio: tras 6 h
+    sin una lectura buena se lee lo último, que es lo único que todavía se enviaría."""
+    repo.save_channel_cursor(db, "tg_cajitatech", 100, T - timedelta(hours=7))
+    latest = page(
+        deal("tg_cajitatech", 90, title="Ya leída"),
+        deal("tg_cajitatech", 480, title="Batidora de pedestal", age=timedelta(hours=8)),
+        deal("tg_cajitatech", 500),
+        more=True,
+    )
+    fake = FakeChannel("tg_cajitatech", [latest])
+    run(db, fake)
+    assert fake.afters == [None]
+    assert [k for k, _, _ in outbox(db)] == ["canal:tg_cajitatech:500"]
+    assert repo.get_channel_cursor(db, "tg_cajitatech") == repo.ChannelCursor(500, T)
+
+
+def test_recent_cursor_keeps_reading_after_it(db: psycopg.Connection) -> None:
+    repo.save_channel_cursor(db, "tg_cajitatech", 100, T - timedelta(hours=6))
+    fake = FakeChannel("tg_cajitatech", [page(deal("tg_cajitatech", 101))])
+    run(db, fake)
+    assert fake.afters == [100]
+
+
 def test_cross_channel_duplicate_sent_once(db: psycopg.Connection) -> None:
     repo.save_channel_cursor(db, "tg_clubgratis", 59500, T - timedelta(hours=1))
     repo.save_channel_cursor(db, "tg_cajitatech", 88160, T - timedelta(hours=1))
