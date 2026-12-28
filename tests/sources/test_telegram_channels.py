@@ -201,6 +201,31 @@ def test_clubgratis_title_skips_notes_and_links(text: str, title: str) -> None:
     assert [p.title for p in result.posts] == [title]
 
 
+ODD_POSTS = json.loads(
+    (FIXTURES_DIR / "telegram" / "publicaciones-raras.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", ODD_POSTS, ids=lambda c: f"{c['canal']}-{c['id']}")
+def test_odd_real_posts(case: dict[str, Any]) -> None:
+    """Publicaciones reales de diciembre de 2026 que salían con un aviso como título, sin su
+    condición o que tumbaban la lectura del canal entero."""
+    code = case["canal"]
+    got = parse_channel_page(code, page(post(CHANNELS[code], case["id"], case["texto"])), NOW)
+    deals = [
+        [p.title, p.price.minor, p.price.currency.value, p.coupon, p.note, p.local]
+        for p in got.posts
+    ]
+    assert deals == ([case["espera"]] if case["espera"] else [])
+
+
+def test_descuentostech_page_with_only_pesos_is_not_a_format_change() -> None:
+    """El 2026-11-13 una página solo con precios en pesos dejó el canal callado un mes y medio."""
+    text = "#Calzado #Agaval ✨Por solo✨ COP$197.970✅\n\nTenis New Balance 530"
+    posts = [post("DescuentosTech", 53741 + i, text) for i in range(6)]
+    assert len(parse_channel_page("tg_descuentostech", page(*posts), NOW).posts) == 6
+
+
 def test_clubgratis_percentage_is_not_a_price() -> None:
     text = "➡️ 20% off en relojes invicta \n\nCupón 20% \n#ad \n\nComprar en amazon  https://joylink.io/clubgratis/x"
     result = parse_channel_page("tg_clubgratis", page(post("Clubgratis", 7, text)), NOW)

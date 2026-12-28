@@ -21,7 +21,7 @@ def test_parse_price_regional_formats(text: str, cur: Currency, minor: int) -> N
     assert parse_price(text, cur) == minor
 
 
-@pytest.mark.parametrize("text", ["", "gratis", "1.2.3,4,5", "-5"])
+@pytest.mark.parametrize("text", ["", "gratis", "1.2.3,4,5", "-5", "1" * 13, "1" * 30])
 def test_parse_price_rejects_garbage(text: str) -> None:
     with pytest.raises(ParseError):
         parse_price(text, Currency.COP)

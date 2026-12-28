@@ -59,8 +59,10 @@ aflojar sin tocar código: listas y pisos viven en `config/`.
   a la página siguiente. Homecenter: una redirección en la página > 1 es el fin de la categoría.
 - **Cursor viejo de un canal** (`app/channels.py`): si la última lectura buena tiene más de `MAX_AGE`
   (6 h), se lee la última página sin `after`; lo intermedio ya no se enviaría.
-- **DescuentosTech**: `USD$` o `COP$`; `COP$0` (juegos gratis) no es una oferta con precio. «Pagando con
-  Daviplata» va al final del título: el precio depende de eso.
+- **DescuentosTech**: `USD$` o `COP$`; `COP$0` (juegos gratis) no es una oferta con precio. DescuentosHome
+  también publica en pesos: se lee igual, para que una página solo en pesos no lo deje callado.
+- **Condiciones**: «Pagando con Daviplata», «dos unidades», «usado como nuevo» o «requiere suscripción»
+  salen en su propia línea («⚠️ …»): sin eso, la tarjeta promete un precio que no es.
 - **Títulos** de Clubgratis y DescuentosHome: no son título «Cupón: X», «(Son) dos unidades»,
   «Preventa», «Y seguir a la tienda», «Requiere suscripción…», «Precio aplica…», un precio suelto ni
   «¿Viste una oferta?». En DescuentosHome el título puede ir en el párrafo del precio. El anuncio de

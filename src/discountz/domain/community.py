@@ -39,6 +39,8 @@ class ChannelPost:
     # Se compra por casillero: la fuente es de EE. UU. o la publicación lo dice. Lo de Amazon
     # en los canales de Telegram suele enviar directo a Colombia (David, 2026-10-22).
     casillero: bool = False
+    note: str | None = None  # de qué depende el precio («Pagando con Daviplata») o si es usado
+    local: bool = False  # en pesos, de una tienda de Colombia
 
 
 # Pesos del tema (spec de canales §4.2): cada hashtag (lo escoge quien publica) pesa como el
