@@ -282,9 +282,14 @@ class _Run:
                 self.save_cursor()
                 continue
             part = c.partitions[c.partition_idx]
-            result = self.guarded(
-                partial(self.deps.source.fetch_catalog_page, self.ctx, part, c.page)
-            )
+            try:
+                result = self.guarded(
+                    partial(self.deps.source.fetch_catalog_page, self.ctx, part, c.page)
+                )
+            except _Stop:
+                if self.fail_streak >= PARSE_STOP:  # la categoría entera no se lee: a la siguiente
+                    self.next_partition()
+                raise
             if result is None:  # página ilegible: se salta
                 self.cursor = replace(c, page=c.page + 1)
             elif result.split:
@@ -295,13 +300,19 @@ class _Run:
                 self.process(result.items)
                 if result.has_more:
                     self.cursor = replace(c, page=c.page + 1)
-                elif c.partition_idx + 1 < len(c.partitions):
-                    self.cursor = replace(c, partition_idx=c.partition_idx + 1, page=0)
-                else:
-                    self.finish_sweep()
+                elif not self.next_partition():
                     return "ok"
             self.save_cursor()
         return "ok"
+
+    def next_partition(self) -> bool:
+        """Pasa a la partición siguiente; en la última cierra la vuelta y devuelve `False`."""
+        c = self.cursor
+        if c.partition_idx + 1 < len(c.partitions):
+            self.cursor = replace(c, partition_idx=c.partition_idx + 1, page=0)
+            return True
+        self.finish_sweep()
+        return False
 
     # ───────────── Fuentes sembradas con EAN (spec de Mercado Libre §1.3)
 
@@ -477,8 +488,6 @@ class _Run:
                 self.fail_streak += 1
                 self.breaker_event(BreakerEvent.PARSE_ERROR)
                 if self.fail_streak >= PARSE_STOP:
-                    if not item:
-                        self.cursor = replace(self.cursor, page=self.cursor.page + 1)
                     raise _Stop("partial", failed=True) from None
                 return None
             except BudgetExhausted:

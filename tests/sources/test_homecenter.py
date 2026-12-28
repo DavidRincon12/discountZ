@@ -243,6 +243,25 @@ def test_last_page_has_no_more() -> None:
     assert len(page.items) == 3
 
 
+def _moved(url: str) -> FakeHttp:
+    """La web manda a la categoría de arriba, como hizo con la página 207 (2026-12-28)."""
+    parent = f"{BASE}/homecenter-co/category/cat10178/herramientas/"
+    return routes(**{url: HttpResponse(302, url, {"location": parent}, b"", 0)})
+
+
+def test_redirect_past_the_last_page_ends_the_category() -> None:
+    http = _moved(f"{SMALL}?currentpage=208")
+    page = HomecenterSource().fetch_catalog_page(ctx(http), "cat300017", 207)
+    assert page == CatalogPage((), False)
+
+
+def test_redirect_on_the_first_page_is_an_error() -> None:
+    """Una categoría que se mudó no pasa por vacía: queda en el log."""
+    with pytest.raises(ParseError) as exc:
+        HomecenterSource().fetch_catalog_page(ctx(_moved(SMALL)), "cat300017", 0)
+    assert exc.value.code == "bad_redirect"
+
+
 def test_unknown_partition_is_a_parse_error() -> None:
     with pytest.raises(ParseError) as exc:
         HomecenterSource().fetch_catalog_page(ctx(routes()), "cat999", 0)

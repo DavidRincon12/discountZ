@@ -445,16 +445,30 @@ def test_crawl_hot_tier_uses_fetch_changed_when_supported(db: psycopg.Connection
     assert "7" in repo.load_catalog_states(db, "exito", ["7"])
 
 
-def test_crawl_three_parse_errors_in_a_row_stop(db: psycopg.Connection) -> None:
+def test_three_illegible_pages_move_to_the_next_partition(db: psycopg.Connection) -> None:
+    """Avanzar solo de a una página dejó a Homecenter 20 días en la 207 de una categoría de 37."""
     pages = [page_of(1, i) for i in range(6)]
-    src = FakeCatalog({"C:/1/": pages}, errors={("C:/1/", 1), ("C:/1/", 2), ("C:/1/", 3)})
+    src = FakeCatalog(
+        {"C:/1/": pages, "C:/2/": [page_of(1, 9)]},
+        errors={("C:/1/", 1), ("C:/1/", 2), ("C:/1/", 3)},
+    )
     d, transport = deps(db, src, Clock())
     result = run_crawl(d, T, minutes=60)
     assert result.status == "partial"
     assert transport.kinds() == ["partitions", "page", "page", "page", "page"]
-    assert repo.get_cursor(db, "exito").page == 4  # la próxima corrida sigue después
+    cur = repo.get_cursor(db, "exito")
+    assert (cur.sweep_no, cur.partition_idx, cur.page) == (1, 1, 0)
     breaker = repo.load_breakers(db)["exito"]
     assert breaker.consecutive_parse >= 3 or breaker.state == "open"
+
+
+def test_illegible_last_partition_closes_the_sweep(db: psycopg.Connection) -> None:
+    src = FakeCatalog({"C:/1/": [page_of(1, i) for i in range(3)]}, errors={("C:/1/", 0)})
+    src.errors |= {("C:/1/", 1), ("C:/1/", 2)}
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T, minutes=60).status == "partial"
+    cur = repo.get_cursor(db, "exito")
+    assert (cur.partitions, cur.partition_idx, cur.page) == ((), 0, 0)
 
 
 def test_crawl_logs_the_code_of_each_source_error(

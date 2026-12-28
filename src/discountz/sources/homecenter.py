@@ -444,6 +444,10 @@ class HomecenterSource:
             f"{BASE}/homecenter-co/category/{category.key}/{category.slug}/",
             params={"currentpage": str(number)} if number > 1 else None,
         )
+        if resp.status in _REDIRECTS:
+            if number > 1:  # una página pasada del final manda a la categoría de arriba
+                return CatalogPage((), False)
+            raise ParseError("bad_redirect")
         parsed = parse_category(resp.body)
         for item in parsed.items:
             if item.external_id in self._seen or len(self._seen) < MAX_SEEN:
