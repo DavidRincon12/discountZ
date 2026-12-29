@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -123,31 +122,39 @@ class HourStat:
     confirm_mismatch: int
 
 
+@dataclass(frozen=True, slots=True)
+class HealthWindow:
+    """Lo que pasó en una fuente: sumas de las últimas 24 h y, aparte, de las últimas 6."""
+
+    requests: int
+    ok: int
+    soft_empty: int
+    confirm_mismatch: int
+    requests_6h: int
+    blocked_6h: int
+
+
 def classify_health(
-    stats_24h: Sequence[HourStat],
+    window: HealthWindow,
     breaker: BreakerState,
     canary_in_range: bool | None,
     consecutive_empty_searches: int,
 ) -> Health:
-    """Salud de una fuente. `stats_24h` va en orden por hora; las 6 últimas son las últimas 6 h."""
     if (
         (breaker.state == "open" and breaker.last_trip_kind == "parse")
-        or sum(h.soft_empty for h in stats_24h) >= 3
+        or window.soft_empty >= 3
         or consecutive_empty_searches >= 3
         or canary_in_range is False
     ):
         return "broken"
-    last6 = stats_24h[-6:]
-    req6, blocked6 = sum(h.requests for h in last6), sum(h.blocked for h in last6)
     if (breaker.state == "open" and breaker.last_trip_kind == "blocked") or (
-        req6 >= 4 and blocked6 * 2 >= req6
+        window.requests_6h >= 4 and window.blocked_6h * 2 >= window.requests_6h
     ):
         return "blocked"
-    requests, ok = sum(h.requests for h in stats_24h), sum(h.ok for h in stats_24h)
     if (
-        (requests >= 20 and ok * 10 < requests * 8)
+        (window.requests >= 20 and window.ok * 10 < window.requests * 8)
         or breaker.trips >= 1
-        or sum(h.confirm_mismatch for h in stats_24h) >= 3
+        or window.confirm_mismatch >= 3
     ):
         return "degraded"
     return "healthy"

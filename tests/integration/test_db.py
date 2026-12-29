@@ -6,7 +6,7 @@ from datetime import timedelta
 import psycopg
 import pytest
 
-from discountz.domain.health import BreakerState, HourStat
+from discountz.domain.health import BreakerState, HealthWindow, HourStat
 from discountz.domain.model import AlertKind, Maturity, SellerClass
 from discountz.domain.segments import Observation, SegmentStatus, gap_h
 from discountz.infra import db as repo
@@ -133,7 +133,34 @@ def test_breaker_roundtrip_and_hour_stats(db: psycopg.Connection) -> None:
     hour = T.replace(minute=0)
     repo.add_hour_stat(db, "amazon_us", hour, HourStat(3, 2, 1, 0, 0, 0))
     repo.add_hour_stat(db, "amazon_us", hour, HourStat(2, 2, 0, 0, 1, 0))
-    assert repo.load_hour_stats(db, "amazon_us", T)[-1] == HourStat(5, 4, 1, 0, 1, 0)
+    assert repo.source_health(db, "amazon_us", T).window == HealthWindow(5, 4, 1, 0, 5, 1)
+
+
+def test_source_health_sums_the_last_24_and_6_hours(db: psycopg.Connection) -> None:
+    """La hora en curso cuenta: 24 h son ella y las 23 anteriores; 6 h, ella y las 5 anteriores."""
+    hour = T.replace(minute=0, second=0, microsecond=0)
+    for back, n in ((24, 1), (23, 10), (6, 100), (5, 1_000), (0, 10_000)):
+        repo.add_hour_stat(db, "exito", hour - back * HOUR, HourStat(n, 0, n, 0, 0, 0))
+    repo.add_hour_stat(db, "jumbo", hour, HourStat(7, 7, 0, 0, 0, 0))
+    w = repo.source_health(db, "exito", hour + HOUR * 59 / 60).window
+    assert (w.requests, w.requests_6h, w.blocked_6h) == (11_110, 11_000, 11_000)
+
+
+def test_source_health_without_stats_is_zero(db: psycopg.Connection) -> None:
+    row = repo.source_health(db, "exito", T)
+    assert row.window == HealthWindow(0, 0, 0, 0, 0, 0)
+    assert (row.health, row.canary_ok, row.consecutive_empty) == ("healthy", None, 0)
+
+
+def test_source_health_takes_the_longest_empty_streak(db: psycopg.Connection) -> None:
+    repo.add_hour_stat(db, "exito", T, HourStat(2, 2, 0, 0, 0, 0))
+    repo.add_hour_stat(db, "exito", T - HOUR, HourStat(3, 3, 0, 0, 0, 0))
+    for query, empties in (("ssd 1tb", 2), ("ram ddr5", 1)):
+        search = repo.create_search(db, "exito", query, "componentes", (), None, None, T)
+        for n in (5, *[0] * empties):
+            repo.record_search_run(db, search, T, T, result_count=n)
+    row = repo.source_health(db, "exito", T)
+    assert (row.consecutive_empty, row.window.requests) == (2, 5)
 
 
 def test_watch_and_search_crud(db: psycopg.Connection) -> None:

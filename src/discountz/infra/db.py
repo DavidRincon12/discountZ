@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from discountz.domain.catalog import MIN_READS, STABLE_FOR, CatalogState
 from discountz.domain.evaluate import AlertRecord, ListingState
-from discountz.domain.health import BreakerState, HourStat
+from discountz.domain.health import BreakerState, HealthWindow, HourStat
 from discountz.domain.merit import Brand
 from discountz.domain.model import AlertKind, ListingRef, Maturity, Offer, SearchSpec, SellerClass
 from discountz.domain.money import Currency, Money
@@ -698,21 +698,6 @@ def add_hour_stat(
     )
 
 
-def load_hour_stats(conn: psycopg.Connection, source: str, now: datetime) -> list[HourStat]:
-    """Las últimas 24 horas en orden, con ceros en las horas sin datos."""
-    end = now.replace(minute=0, second=0, microsecond=0)
-    start = end - timedelta(hours=23)
-    rows = conn.execute(
-        """SELECT hour_start, requests, ok, blocked, parse_errors, soft_empty, confirm_mismatch
-             FROM discountz.source_hourly_stat
-            WHERE source = %s AND hour_start BETWEEN %s AND %s""",
-        (source, start, end),
-    ).fetchall()
-    by_hour = {r[0]: HourStat(*r[1:]) for r in rows}
-    zero = HourStat(0, 0, 0, 0, 0, 0)
-    return [by_hour.get(start + timedelta(hours=i), zero) for i in range(24)]
-
-
 # ───────────── Seguimientos y búsquedas
 
 
@@ -1328,15 +1313,6 @@ def record_search_run(
     )
 
 
-def max_consecutive_empty(conn: psycopg.Connection, source: str) -> int:
-    row = _one(
-        conn,
-        "SELECT coalesce(max(consecutive_empty), 0) FROM discountz.search WHERE source = %s",
-        (source,),
-    )
-    return int(_required(row)[0])
-
-
 def last_alert(conn: psycopg.Connection, listing_id: int) -> AlertRecord | None:
     row = _one(
         conn,
@@ -1444,17 +1420,37 @@ class SourceHealthRow:
     health: str
     notified_health: str
     canary_ok: bool | None
+    consecutive_empty: int  # la racha más larga entre sus búsquedas
+    window: HealthWindow
 
 
-def source_health(conn: psycopg.Connection, source: str) -> SourceHealthRow:
-    row = _required(
+def source_health(conn: psycopg.Connection, source: str, now: datetime) -> SourceHealthRow:
+    """Lo que decide la salud de una fuente, en una sola fila. La hora en curso cuenta."""
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    r = _required(
         _one(
             conn,
-            "SELECT health, notified_health, canary_ok FROM discountz.source WHERE code = %s",
-            (source,),
+            """SELECT s.health, s.notified_health, s.canary_ok,
+                      (SELECT coalesce(max(consecutive_empty), 0)
+                         FROM discountz.search WHERE source = s.code),
+                      coalesce(sum(h.requests), 0), coalesce(sum(h.ok), 0),
+                      coalesce(sum(h.soft_empty), 0), coalesce(sum(h.confirm_mismatch), 0),
+                      coalesce(sum(h.requests) FILTER (WHERE h.hour_start >= %(last6)s), 0),
+                      coalesce(sum(h.blocked) FILTER (WHERE h.hour_start >= %(last6)s), 0)
+                 FROM discountz.source s
+                 LEFT JOIN discountz.source_hourly_stat h
+                   ON h.source = s.code AND h.hour_start BETWEEN %(last24)s AND %(hour)s
+                WHERE s.code = %(source)s
+                GROUP BY s.code""",
+            {
+                "source": source,
+                "hour": hour,
+                "last24": hour - timedelta(hours=23),
+                "last6": hour - timedelta(hours=5),
+            },
         )
     )
-    return SourceHealthRow(row[0], row[1], row[2])
+    return SourceHealthRow(r[0], r[1], r[2], int(r[3]), HealthWindow(*r[4:]))
 
 
 def save_health(
