@@ -214,6 +214,25 @@ def test_create_forum_topic_returns_thread_id() -> None:
     assert http.calls[0][2] == {"chat_id": -100, "name": "📱 Tecnología"}
 
 
+@pytest.mark.parametrize(
+    ("status", "description", "code"),
+    [
+        (403, "Forbidden: bot was kicked from the supergroup chat", "forbidden"),
+        (400, "Bad Request: chat not found", "chat_not_found"),
+        (401, "Unauthorized", "unauthorized"),
+    ],
+)
+def test_lost_access_maps_to_forbidden_with_its_code(
+    status: int, description: str, code: str
+) -> None:
+    """Con el bot bloqueado, Telegram contesta 400 y parecía un mensaje mal armado."""
+    body = {"ok": False, "error_code": status, "description": description}
+    tg, _ = client({f"{API}/sendMessage": resp(body, status)})
+    with pytest.raises(TelegramForbidden) as info:
+        tg.send_message(-100, "x", None, silent=False)
+    assert str(info.value) == code
+
+
 def test_thread_not_found_error() -> None:
     body = {"ok": False, "error_code": 400, "description": "Bad Request: message thread not found"}
     tg, _ = client({f"{API}/sendMessage": resp(body, 400)})
