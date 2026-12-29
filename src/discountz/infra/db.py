@@ -1273,23 +1273,38 @@ class SearchRow:
     consecutive_empty: int
 
 
+_SEARCH_COLS = (
+    "id, source, query, exclude_terms, min_price_minor, max_price_minor, category,"
+    " last_result_count, consecutive_failures, consecutive_empty"
+)
+
+
+def _search_row(r: tuple[Any, ...]) -> SearchRow:
+    spec = SearchSpec(r[1], r[2], tuple(r[3]), r[4], r[5], r[6])
+    return SearchRow(int(r[0]), spec, r[7], int(r[8]), int(r[9]))
+
+
 def get_search(conn: psycopg.Connection, search_id: int) -> SearchRow | None:
     row = _one(
         conn,
-        """SELECT id, source, query, exclude_terms, min_price_minor, max_price_minor, category,
-                  last_result_count, consecutive_failures, consecutive_empty
-             FROM discountz.search WHERE id = %s AND enabled""",
+        f"SELECT {_SEARCH_COLS} FROM discountz.search WHERE id = %s AND enabled",
         (search_id,),
     )
-    if row is None:
-        return None
-    spec = SearchSpec(row[1], row[2], tuple(row[3]), row[4], row[5], row[6])
-    return SearchRow(int(row[0]), spec, row[7], int(row[8]), int(row[9]))
+    return None if row is None else _search_row(row)
+
+
+def feed_searches(conn: psycopg.Connection, source: str) -> list[SearchRow]:
+    """Todas las búsquedas activas de un feed, vencidas o no: una lectura las atiende."""
+    rows = conn.execute(
+        f"SELECT {_SEARCH_COLS} FROM discountz.search WHERE source = %s AND enabled ORDER BY id",
+        (source,),
+    ).fetchall()
+    return [_search_row(r) for r in rows]
 
 
 def record_search_run(
     conn: psycopg.Connection,
-    search_id: int,
+    search_ids: Sequence[int],
     now: datetime,
     next_at: datetime,
     *,
@@ -1308,8 +1323,8 @@ def record_search_run(
                       THEN consecutive_empty + 1
                       ELSE 0 END,
                   last_result_count = coalesce(least(%(n)s::int, 32767), last_result_count)
-            WHERE id = %(id)s""",
-        {"now": now, "next": next_at, "n": result_count, "id": search_id},
+            WHERE id = ANY(%(ids)s)""",
+        {"now": now, "next": next_at, "n": result_count, "ids": list(search_ids)},
     )
 
 

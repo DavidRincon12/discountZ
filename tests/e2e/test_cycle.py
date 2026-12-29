@@ -470,6 +470,46 @@ def feed_http(amazon: FakeHttp, *items: tuple[str, str]) -> dict[str, HttpClient
     return {"slickdeals": FakeHttp({RSS_URL: rss}), "amazon_us": amazon}
 
 
+def feed_schedule(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return conn.execute(
+        """SELECT count(*), min(last_run_at), max(consecutive_failures), min(consecutive_failures),
+                  count(DISTINCT next_run_at), min(next_run_at) > %s
+             FROM discountz.search WHERE source = 'slickdeals'""",
+        (T,),
+    ).fetchall()
+
+
+def add_feed_searches(conn: psycopg.Connection) -> None:
+    """Tres búsquedas del feed y solo «rtx 5070» vencida; «990 evo» es la que tiene un lead."""
+    for query, due, failures in (("rtx 5070", -1, 0), ("990 evo", 10, 1), ("airpods", 20, 0)):
+        conn.execute(
+            """INSERT INTO discountz.search
+                      (source, query, category, next_run_at, consecutive_failures)
+               VALUES ('slickdeals', %s, 'componentes', %s, %s)""",
+            (query, T + timedelta(minutes=due), failures),
+        )
+
+
+def test_feed_serves_every_search_and_reschedules_them_together(conn: psycopg.Connection) -> None:
+    """El RSS es uno solo: pedirlo para cada búsqueda que vencía gastaba las 60 lecturas del día
+    entre las 3 y las 7 de la mañana."""
+    add_feed_searches(conn)
+    amazon = FakeHttp({AMAZON_DP: amazon_page(7_499)})
+    https = feed_http(amazon, EVO_LEAD)
+    assert run_cycle(deps(conn, https, telegram()), T).status == "ok"
+    feed = https["slickdeals"]
+    assert isinstance(feed, FakeHttp) and len(feed.calls) == 1
+    assert [url for _, url, _ in amazon.calls] == [AMAZON_DP]
+    assert feed_schedule(conn) == [(3, T, 0, 0, 1, True)]
+
+
+def test_feed_failure_reschedules_every_search_together(conn: psycopg.Connection) -> None:
+    add_feed_searches(conn)
+    down = FakeHttp({RSS_URL: HttpResponse(503, RSS_URL, {}, b"", 3)})
+    run_cycle(deps(conn, {"slickdeals": down, "amazon_us": FakeHttp({})}, telegram()), T)
+    assert feed_schedule(conn) == [(3, T, 2, 1, 1, True)]
+
+
 def test_u34_slickdeals_lead_alerts_community_deal(conn: psycopg.Connection) -> None:
     slickdeals_search(conn)
     tg = telegram()

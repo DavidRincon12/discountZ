@@ -160,7 +160,7 @@ def test_source_health_takes_the_longest_empty_streak(db: psycopg.Connection) ->
     for query, empties in (("ssd 1tb", 2), ("ram ddr5", 1)):
         search = repo.create_search(db, "exito", query, "componentes", (), None, None, T)
         for n in (5, *[0] * empties):
-            repo.record_search_run(db, search, T, T, result_count=n)
+            repo.record_search_run(db, [search], T, T, result_count=n)
     row = repo.source_health(db, "exito", T)
     assert (row.consecutive_empty, row.window.requests) == (2, 5)
 

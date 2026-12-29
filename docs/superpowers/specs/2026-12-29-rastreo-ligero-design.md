@@ -70,6 +70,8 @@ La corrida vacía tenía un efecto que alguien podía necesitar: ponía en cero,
 ### 4.5 Slickdeals
 La tarea `feed` lee de una vez todas las búsquedas activas de la fuente, vencidas o no, y las reprograma juntas a la misma hora. Quedan ~48 lecturas al día.
 
+Los feeds tienen una sola petición por corrida, y un 5xx salía como «sin presupuesto» en lugar de falla: no contaba para el breaker ni se reprogramaba, así que el feed caído se pedía en cada ciclo sin que nadie lo supiera. En `infra/http` la falla que ya no alcanza a reintentarse pasa a ser de la fuente; vale también para los canales que leen un feed (Slickdeals Amazon, 9to5Toys, DealNews).
+
 ### 4.6 Cursores de canales
 `due_channels` lee la hora de la última lectura de todos los canales en una consulta, no una por canal.
 

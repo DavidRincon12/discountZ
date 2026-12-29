@@ -226,7 +226,7 @@ class Collector:
                 for search_id in task.payload_ids:
                     self._search(r, search_id)
             elif task.kind == "feed":
-                self._feed(r, task.payload_ids)
+                self._feed(r)
             else:
                 event(log, "task_skipped", source=r.code, kind=task.kind)
         except BudgetExhausted:
@@ -437,7 +437,7 @@ class Collector:
                 raise
             self.on_error(r, exc)
             nxt = next_check_at(self.now, interval, row.consecutive_failures + 1, False, self.rnd)
-            db.record_search_run(self.conn, search_id, self.now, nxt, result_count=None)
+            db.record_search_run(self.conn, [search_id], self.now, nxt, result_count=None)
             return
         self.breaker_event(r, BreakerEvent.OK)
         offers = [o for o in page.offers if row.spec.accepts(o)]
@@ -453,25 +453,27 @@ class Collector:
                 r, o, "search", category=row.spec.category, peers=peers, alerts=not constant
             )
         nxt = next_check_at(self.now, interval, 0, False, self.rnd)
-        db.record_search_run(self.conn, search_id, self.now, nxt, result_count=len(page.offers))
+        db.record_search_run(self.conn, [search_id], self.now, nxt, result_count=len(page.offers))
 
     # ───────────── Feed comunitario (spec §4.3 «Slickdeals»)
 
-    def _feed(self, r: SourceRun, search_ids: Sequence[int]) -> None:
-        """Un RSS para todas las búsquedas vencidas; los leads no se guardan."""
+    def _feed(self, r: SourceRun) -> None:
+        """Un RSS para todas las búsquedas de la fuente, vencidas o no, que quedan para la misma
+        hora: si cada una llevara la suya, el RSS se pediría casi en cada ciclo. Los leads no se
+        guardan."""
         events = any(e.active(r.code, self.now) for e in self.params.events)
         interval = effective_interval(r.budget.search_interval, False, False, events, self.cycle)
-        rows = [row for i in search_ids if (row := db.get_search(self.conn, i)) is not None]
+        rows = db.feed_searches(self.conn, r.code)
+        ids = [row.id for row in rows]
         try:
             leads = r.source.fetch_leads(self.ctx(r))
         except (SourceError, ParseError) as exc:
             if isinstance(exc, BudgetExhausted):
                 raise
             self.on_error(r, exc)
-            for row in rows:
-                failures = row.consecutive_failures + 1
-                nxt = next_check_at(self.now, interval, failures, False, self.rnd)
-                db.record_search_run(self.conn, row.id, self.now, nxt, result_count=None)
+            failures = max((row.consecutive_failures for row in rows), default=0) + 1
+            nxt = next_check_at(self.now, interval, failures, False, self.rnd)
+            db.record_search_run(self.conn, ids, self.now, nxt, result_count=None)
             return
         self.breaker_event(r, BreakerEvent.OK)
         if not leads:
@@ -480,8 +482,8 @@ class Collector:
             for lead in leads:
                 if row.spec.matches(lead.title, lead.price):
                     self._queue_lead(lead, row.spec.category)
-            nxt = next_check_at(self.now, interval, 0, False, self.rnd)
-            db.record_search_run(self.conn, row.id, self.now, nxt, result_count=len(leads))
+        nxt = next_check_at(self.now, interval, 0, False, self.rnd)
+        db.record_search_run(self.conn, ids, self.now, nxt, result_count=len(leads))
         for lead in leads:
             self._auto_watch(lead)
 
