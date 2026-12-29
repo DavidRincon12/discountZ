@@ -2414,6 +2414,12 @@ def get_channel_cursor(conn: psycopg.Connection, code: str) -> ChannelCursor | N
     return None if row is None else ChannelCursor(int(row[0]), row[1], int(row[2]))
 
 
+def channel_read_times(conn: psycopg.Connection) -> dict[str, datetime]:
+    """Hora de la última lectura de cada canal que ya se leyó alguna vez."""
+    rows = conn.execute("SELECT channel, updated_at FROM discountz.channel_cursor").fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
 def save_channel_cursor(
     conn: psycopg.Connection,
     code: str,
