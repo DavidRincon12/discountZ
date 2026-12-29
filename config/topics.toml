@@ -328,7 +328,7 @@ topic = "libros"
 [[channel_rules]]
 topic = "mascotas"
 words = ["mascota", "perro", "gato", "cachorro", "gatito", "acuario", "guacal", "arenero",
-  "para perro", "para gato", "para mascota", "de perro", "de gato",
+  "para perro", "para gato", "para mascota", "de perro", "de gato", "royal canin",
   "pet", "pets", "dog", "cat", "puppy", "kitten", "aquarium", "for dog", "for cat", "for pet"]
 
 [[channel_rules]]
@@ -358,7 +358,7 @@ words = ["electrodomestico", "freidora", "freidoradeaire",
   "microondas", "horno electrico", "horno tostador", "tostadora", "nevera", "refrigerador",
   "lavadora", "secadora", "estufa", "plancha de ropa", "vaporizador", "vaporizador de ropa",
   "purificador", "humidificador", "deshumidificador", "ventilador", "aire acondicionado",
-  "calentador", "calefactor", "exprimidor", "extractor de jugo", "wafflera", "maquina de gofres",
+  "calentador", "calefactor", "exprimidor", "extractor de jugo", "wafflera", "waflera", "maquina de gofres", "nevecon",
   "sandwichera", "arrocera", "olla arrocera", "olla electrica", "parrilla electrica",
   "espumador", "molinillo electrico", "horno", "maquina de yogur", "yogurtera", "raclette",
   "plancha de vapor", "secador de ropa", "quitapelusas", "limpiador de vapor",
@@ -389,6 +389,8 @@ words = ["tecnologia", "gadget", "televisor", "tv", "television", "smart tv", "a
   "lector electronico", "tocadiscos", "disipador", "sobretension", "karaoke", "regleta",
   "multitoma",
   "protector de sobretensiones", "protector de pantalla", "adaptador", "domotica",
+  "fuente de alimentacion", "power supply", "power station", "microfono", "dash cam", "buds",
+  "switch 2", "apple watch", "galaxy watch",
   "casa inteligente", "casainteligente", "hogar inteligente", "hogarinteligente",
   "videovigilancia", "timbre", "accesoriostecnologia", "accesorioscelular", "accesoriosmoviles",
   "headphone", "headphones", "earbud", "earbuds", "earphone", "earphones", "airpods", "speaker",
@@ -411,8 +413,8 @@ words = ["moda", "ropa", "calzado", "zapato", "zapatilla", "tenis", "bota", "san
   "shoe", "shoes", "sneaker", "sneakers", "boot", "boots", "sandals", "slipper", "clothing",
   "apparel", "shirt", "shirts", "jacket", "jackets", "coat", "coats", "pants", "jeans", "socks",
   "dress", "skirt", "sweater", "pajamas", "underwear", "wallet", "backpack", "purse", "handbag",
-  "sunglasses", "jewelry", "necklace", "bracelet", "earrings", "watches", "belt", "luggage",
-  "suitcase"]
+  "sunglasses", "jewelry", "necklace", "bracelet", "earrings", "watch", "belt", "luggage",
+  "suitcase", "sweatshirt", "crossbody"]
 
 [[channel_rules]]
 topic = "deportes"
@@ -468,7 +470,7 @@ words = ["hogar", "casa", "accesorioshogar", "cocina", "sarten", "olla", "cuchil
   "lighting", "lamp", "lamps", "lights", "household", "garden", "lawn", "lawn mower", "mower",
   "patio", "halloween", "christmas", "sheet", "duvet", "comforter", "blanket", "sofa", "couch",
   "desk", "shelf", "organizer", "drawer", "bowl", "plate", "mug", "decanter", "dinnerware",
-  "cutlery", "flatware", "spice", "candle", "vase", "ornament", "shower", "bath"]
+  "cutlery", "flatware", "bottle", "spice", "candle", "vase", "ornament", "shower", "bath"]
 
 [[channel_rules]]
 topic = "mercado"
@@ -662,6 +664,7 @@ unusable = [
   "S&S", "Subscribe & Save", "Select Accounts", "Select Accts", "Select Acct", "Select Accs",
   "Select Amazon Accounts", "Select Areas", "Select Locations",
   "gift card", "egift", "tarjeta regalo", "tarjeta de regalo", "live plant", "shrub",
+  "locked",  # celular atado a un operador de EE. UU.
 ]
 
 excluded = [

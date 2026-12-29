@@ -35,6 +35,15 @@ def test_longest_term_wins_then_file_order() -> None:
     assert match_interest("Monitor 27 pulgadas", [mon, other]) == mon
 
 
+def test_equal_length_goes_to_what_the_title_names_first() -> None:
+    """Un combo o una marca con nombre de otra cosa: el producto se nombra primero."""
+    audio = compile_interest("Audífonos", "tecnologia", ["audifonos"])
+    phone = compile_interest("Celular", "tecnologia", ["celular", "redmi"])
+    for order in ([audio, phone], [phone, audio]):
+        assert match_interest("Celular HONOR X7e 256GB + Audífonos", order) == phone
+        assert match_interest("Audífonos Redmi Buds 6 Pro", order) == audio
+
+
 def test_numbers_and_punctuation_normalize_alike() -> None:
     gpu = compile_interest("RTX 5070", "tecnologia", ["rtx 5070"])
     ssd = compile_interest("SSD", "tecnologia", ["ssd 1tb"])

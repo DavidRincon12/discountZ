@@ -77,11 +77,15 @@ def interest_key(name: str) -> str:
     return normalize_title(name)
 
 
-def contains_phrase(words: Words, term: Words, starts_before: int | None = None) -> bool:
-    """¿Están las palabras de `term` seguidas en `words` (y empiezan antes de `starts_before`)?"""
+def _phrase_at(words: Words, term: Words, starts_before: int | None = None) -> int | None:
+    """Dónde están las palabras de `term` seguidas en `words` (antes de `starts_before`)."""
     n = len(term)
     last = len(words) - n + 1 if starts_before is None else min(starts_before, len(words) - n + 1)
-    return any(words[i : i + n] == term for i in range(last))
+    return next((i for i in range(last) if words[i : i + n] == term), None)
+
+
+def contains_phrase(words: Words, term: Words, starts_before: int | None = None) -> bool:
+    return _phrase_at(words, term, starts_before) is not None
 
 
 def _use_starts(raw: Sequence[str]) -> int:
@@ -91,16 +95,18 @@ def _use_starts(raw: Sequence[str]) -> int:
 
 
 def match_interest(title: str, interests: Sequence[Interest]) -> Interest | None:
-    """El interés del término con más palabras que empieza antes del uso; a igual largo, el
-    primero. Un término de `exclude` en cualquier parte del título anula el interés."""
+    """El interés del término con más palabras que empieza antes del uso; a igual largo, el que el
+    título nombra primero («Celular … + Audífonos» es un celular) y luego el orden de la lista.
+    Un término de `exclude` en cualquier parte del título anula el interés."""
     raw = normalize_title(title).split()
     words, use = tuple(_singular(w) for w in raw), _use_starts(raw)
     best: Interest | None = None
-    best_len = 0
+    best_rank = (0, 0)
     for interest in interests:
         if any(contains_phrase(words, t) for t in interest.exclude):
             continue
-        found = max((len(t) for t in interest.terms if contains_phrase(words, t, use)), default=0)
-        if found > best_len:
-            best, best_len = interest, found
+        for term in interest.terms:
+            at = _phrase_at(words, term, use)
+            if at is not None and (rank := (len(term), -at)) > best_rank:
+                best, best_rank = interest, rank
     return best

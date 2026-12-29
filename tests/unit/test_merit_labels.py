@@ -49,3 +49,11 @@ def test_merit_keeps_good_and_drops_junk() -> None:
     junk = len(rows) - good
     assert len(good_out) <= (1 - MIN_GOOD_IN) * good, f"{len(good_out)}/{good}: {good_out}"
     assert len(junk_in) <= (1 - MIN_JUNK_OUT) * junk, f"{len(junk_in)}/{junk}: {junk_in}"
+
+
+def test_a_phone_locked_to_a_carrier_is_unusable() -> None:
+    """Un celular atado a un operador de EE. UU. no sirve en Colombia, ni como interés."""
+    rules = load_topics().merit
+    locked = "(Renewed) 256GB Apple iPhone Air Locked Smartphone (for AT&T, Light Gold) $535.25"
+    assert is_unusable(locked, rules)
+    assert not is_unusable("128GB Google Pixel 10 Unlocked Smartphone (Indigo) $549", rules)

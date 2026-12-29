@@ -184,6 +184,22 @@ FEED_TOPICS = [
     ("Billconch Biometric Handgun Safe for $36 + free shipping", (), "otros"),
     ("Smart Watch Band Care Kit for $9", ("accessories",), "tecnologia"),  # «smart watch»
     ("Billconch Smart Care Kit for $9", ("accessories",), "otros"),  # palabras ambiguas
+    # Tarjetas de diciembre de 2026 que caían en `otros` (ADR 0023).
+    ("Cooler Master MWE Gold 850W V3 Fully Modular ATX 3.1 Power Supply $68.30", (), "tecnologia"),
+    ("Fuente De Alimentación Corsair Cx650 80 Plus Bronze 650w Black", (), "tecnologia"),
+    ("Anker SOLIX S2000 1500W 2010Wh LFP Portable Power Station $650", (), "tecnologia"),
+    ("Micrófono de solapa inalámbrico BOYA Mini 2 con reducción de ruido AI.", (), "tecnologia"),
+    ("VIOFO’s A119 V3 dash cam is a solid last-minute Xmas score down at $100", (), "tecnologia"),
+    ("The Legend of Zelda: Ocarina of Time (Switch 2 Digital Code) $55", (), "tecnologia"),
+    ("OnePlus Nord Buds 4 Pro", (), "tecnologia"),
+    ("Give your Apple Watch a titanium band for $59 shipped", (), "tecnologia"),
+    ("41mm CITIZEN Men's Eco-Drive Classic Eco Stainless Steel Case Watch $210", (), "moda"),
+    ("Carhartt Men's Iconic K288 Logo Hooded Sweatshirt (Malt or Dusty Olive) $36", (), "moda"),
+    ("2.3L The North Face Jester Crossbody Sling Bag (Lemon Mist-pear) $17.70", (), "moda"),
+    ("18-Oz YETI Rambler Flip Chug Cap Bottle (Pace Purple) $20.80", (), "hogar"),
+    ("Waflera Black+Decker WM1000B", (), "electro"),
+    ("Nevecón Inverter Side By Side 480 Litros Brutos Mabe MSL480LPLSS0", (), "electro"),
+    ("Royal Canin F Renal Especial 2k", (), "mascotas"),
 ]
 
 

@@ -649,7 +649,7 @@ class _Interests(_Strict):
 @dataclass(frozen=True, slots=True)
 class InterestsConfig:
     daily_cards_per_interest: int  # tarjetas por interés al día de Bogotá (spec del perfil §3.3)
-    seeds: tuple[Interest, ...]  # en el orden del archivo: desempata a igual largo de término
+    seeds: tuple[Interest, ...]  # en el orden del archivo, el de /interes
 
 
 def load_interests(path: Path = INTERESTS_PATH) -> InterestsConfig:
