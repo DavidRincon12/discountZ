@@ -1,7 +1,8 @@
 """Pase de Discord (ADR 0025): cada oferta y cada resumen sale también por un webhook.
 
 No depende de la entrega a Telegram: lee de `outbox` lo vigente sin `discord_at`, esté como esté
-su `status`, y lo marca después de enviarlo (una caída en medio repite como mucho un mensaje).
+su `status`, y lo marca apenas sale su primer mensaje: una caída en medio repite como mucho ese, y
+un resumen partido que falla a la mitad pierde el resto en vez de repetir el comienzo.
 """
 
 from __future__ import annotations
@@ -107,12 +108,18 @@ def deliver_discord(
                 except PhotoPending:
                     if now < row.created_at + PHOTO_WAIT:
                         continue
-            png = card_png(row.card, photo)
+            try:
+                png = card_png(row.card, photo)
+            except Exception as exc:  # una tarjeta mala no puede trabar las demás: sale el texto
+                event(log, "render_bug", logging.ERROR, ref=f"O{row.id}", error=type(exc).__name__)
         try:
             for i, part in enumerate(split_message(_content(row))):
                 hook.send(part, png if i == 0 else None, silent=row.silent)
+                if i == 0:
+                    db.mark_discord(conn, row.id, now)
                 sleep(PACE_S)
         except DiscordRejected as exc:
+            db.mark_discord(conn, row.id, now)
             event(log, "discord_rejected", logging.WARNING, ref=f"O{row.id}", code=str(exc))
         except DiscordOff as exc:
             event(log, "discord_off", logging.ERROR, code=str(exc))
@@ -122,7 +129,6 @@ def deliver_discord(
             break
         else:
             sent += 1
-        db.mark_discord(conn, row.id, now)
     if sent:
         event(log, "discord_sent", count=sent)
     return sent

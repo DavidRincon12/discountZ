@@ -29,4 +29,4 @@ foto de cada tarjeta se baja dos veces. La URL del webhook es un secreto: quien 
 ## Cuándo revisar
 
 - Se sostiene con (hoy): ~100 ofertas al día y 15 mensajes por ciclo.
-- Revisar si: aparece `discord_failed code=rate_limited` a diario, o si se quieren comandos en Discord.
+- Revisar si: aparece `discord_failed code=http_429` a diario, o si se quieren comandos en Discord.

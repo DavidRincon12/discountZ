@@ -249,7 +249,7 @@ El grupo tampoco recibe ya los «Siguiendo p…» de los seguimientos automátic
 
 Opcional: un canal de Discord que recibe cada oferta y el resumen de la noche con su tarjeta y sus enlaces, aunque Telegram no deje escribir al bot. No tiene comandos ni botones, y los avisos del sistema siguen solo en Telegram.
 
-1. **Webhook.** En Discord, en el canal donde quieres las ofertas: *Editar canal → Integraciones → Webhooks → Nuevo webhook* y *Copiar URL de webhook*. Trátala como una contraseña: quien la tenga puede publicar en el canal.
+1. **Webhook.** En Discord, en el canal de texto donde quieres las ofertas (no de foro): *Editar canal → Integraciones → Webhooks → Nuevo webhook* y *Copiar URL de webhook*. Trátala como una contraseña: quien la tenga puede publicar en el canal.
 2. **Secreto.** En *Settings → Secrets and variables → Actions* crea `DISCORD_WEBHOOK_URL` con esa URL.
 3. **Migración `0022`.** Justo después de fusionar: *Actions → migrate → Run workflow* con `to = head`. Mientras no corra, el ciclo se salta con aviso.
 

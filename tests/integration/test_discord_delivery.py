@@ -187,3 +187,21 @@ def test_long_digest_goes_in_parts_with_buttons_only_at_the_end(db: psycopg.Conn
     assert sent == 1
     assert len(parts) == 3
     assert ["Ver oferta" in p for p in parts] == [False, False, True]
+
+
+def test_failure_halfway_never_repeats_the_first_part(db: psycopg.Connection) -> None:
+    oid = enqueue(db, "largo", purpose="digest")
+    db.execute(
+        "UPDATE discountz.outbox SET body_html = %s WHERE id = %s",
+        ("\n".join(["x" * 99] * 30), oid),
+    )
+    _, http = run(db, resp(), resp(500))
+    assert len(http.calls) == 2
+    assert pending(db) == []
+
+
+def test_card_that_cannot_be_drawn_goes_as_text(db: psycopg.Connection) -> None:
+    enqueue(db, "rota", card={**CARD, "kind": "desconocido"})
+    enqueue(db, "buena", priority=5)
+    sent, http = run(db)
+    assert (sent, len(http.calls), http.uploads) == (2, 2, [])

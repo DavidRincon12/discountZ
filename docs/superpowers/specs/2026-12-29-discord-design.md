@@ -50,7 +50,9 @@ Hace falta una segunda salida que no dependa de Telegram.
 | Foto pasajera (`PhotoPending`) | la fila espera; a los 9 min de creada sale con el cuadro gris |
 
 - Ninguno cambia el estado de Telegram ni el código de salida del ciclo.
-- Se marca después de enviar: una caída en medio repite como mucho un mensaje (como en Telegram).
+- Se marca al salir el primer mensaje de la fila: una caída en medio repite como mucho ese (como en
+  Telegram), y un resumen partido que falla a la mitad pierde el resto en vez de repetir el comienzo.
+- Una tarjeta que no se puede dibujar sale solo con el texto (`render_bug`).
 
 ## 5. Pruebas
 
