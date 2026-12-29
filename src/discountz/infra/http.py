@@ -285,8 +285,8 @@ class PacedClient:
                         raise Unavailable(self._source, "http_error", resp.status)
                     return resp
                 last_status = resp.status
-            if attempt == attempts:
-                break
+            if attempt == attempts or self.used >= self._budget.max_per_run:
+                break  # sin presupuesto para otro intento, la falla sigue siendo de la fuente
             wait = self._retry_wait(resp, attempt)
             if wait is None or self._past_deadline(wait):
                 break
