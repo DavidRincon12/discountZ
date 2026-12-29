@@ -371,9 +371,10 @@ def _channel_post(conn: psycopg.Connection, post_id: int, age: timedelta, dup: s
     )
 
 
-def test_maintenance_deletes_channel_posts_after_7_days(db: psycopg.Connection) -> None:
-    _channel_post(db, 1, timedelta(days=8), None)
-    _channel_post(db, 2, timedelta(days=6), None)
+def test_maintenance_keeps_channel_posts_past_the_week_of_repeats(db: psycopg.Connection) -> None:
+    """La ventana de repetidas es de 7 días: el borrado diario le deja uno más."""
+    _channel_post(db, 1, timedelta(days=8, hours=1), None)
+    _channel_post(db, 2, timedelta(days=7, hours=23), None)
     run_maintenance(db, T, load_params(), db_bytes=10 * MB)
     rows = db.execute("SELECT post_id FROM discountz.channel_post").fetchall()
     assert rows == [(2,)]

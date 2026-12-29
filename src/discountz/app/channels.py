@@ -10,15 +10,16 @@ Amazon) se leen enteros en cada lectura, sin `after`: se saltan los ids ya guard
 `channel_post`. Su primera lectura, como la de un canal, no envía nada: guarda lo que hay como
 visto (`baseline`).
 
-Lo que llega por casillero (`ChannelPost.casillero`) con precio bajo o de mercado tampoco se
-envía: queda visto igual (calidad de las ofertas, 2026-10-22). Pasado el tope de tarjetas del
-canal en el día, una oferta nueva espera el resumen de la noche (`app.held`, ADR 0012).
+Lo que no pasa la regla de mérito (`domain.merit`, ADR 0023) tampoco se envía: queda visto
+igual. Pasado el tope de tarjetas del canal en el día, una oferta nueva espera el resumen de la
+noche (`app.held`, ADR 0012).
 """
 
 from __future__ import annotations
 
 import logging
 import random
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -32,14 +33,19 @@ from discountz.app.held import Slot, admit
 from discountz.app.links import LinkResolver
 from discountz.app.render import channel_card, held_channel_line, render_channel_deal, reply_markup
 from discountz.config import AppParams, Topics
-from discountz.domain.community import ChannelPost, assign_channel_topic, find_duplicate
+from discountz.domain.community import (
+    DUPLICATE_WINDOW,
+    REPEAT_WINDOW,
+    ChannelPost,
+    assign_channel_topic,
+    find_duplicate,
+)
 from discountz.domain.errors import BudgetExhausted, HardBlock, ParseError, SourceError
 from discountz.domain.health import BreakerEvent, BreakerState, breaker_transition, effective_state
 from discountz.domain.interests import Interest, match_interest
+from discountz.domain.merit import brand_of, is_unusable, rejection
 from discountz.domain.model import AlertKind, normalize_title
-from discountz.domain.money import Currency
 from discountz.domain.scheduling import SourceBudget
-from discountz.domain.topics import GROCERY_TOPIC
 from discountz.infra import db
 from discountz.infra.log import event
 from discountz.sources.base import (
@@ -56,7 +62,6 @@ log = logging.getLogger(__name__)
 
 MAX_PAGES = 3
 MAX_AGE = timedelta(hours=6)  # un post más viejo se marca leído sin enviarse
-RECENT_WINDOW = timedelta(hours=24)  # ventana de duplicados entre canales
 PRIORITY = 9  # después de las alertas propias
 
 
@@ -69,21 +74,6 @@ class ChannelsResult:
     held: int = 0  # pasado el tope del día: esperan el resumen de la noche
 
 
-@dataclass(slots=True)
-class _Recent:
-    """Originales de la ventana de duplicados, leídos solo cuando un post nuevo los necesita: la
-    mayoría de los ciclos no trae ninguno y releerlos era egress de más (ADR 0020)."""
-
-    conn: psycopg.Connection
-    since: datetime
-    posts: list[db.RecentPost] | None = None
-
-    def get(self) -> list[db.RecentPost]:
-        if self.posts is None:
-            self.posts = list(db.recent_channel_posts(self.conn, self.since))
-        return self.posts
-
-
 @dataclass(frozen=True, slots=True)
 class _Step:
     """Lo que comparten todos los canales en una pasada del ciclo."""
@@ -91,11 +81,9 @@ class _Step:
     conn: psycopg.Connection
     now: datetime
     topics: Topics
-    recent: _Recent  # originales de la ventana de duplicados; crece con cada una
     silent: bool
-    min_price: Mapping[Currency, int]  # lo que llega por casillero cuesta al menos esto
     daily_cards: int  # tarjetas por canal al día
-    interests: Sequence[Interest] = ()  # lo que coincide sale aunque el perfil o el casillero no
+    interests: Sequence[Interest] = ()  # lo que coincide sale aunque no pase la regla de mérito
     interest_cap: int = 3  # tarjetas por interés al día
     credentials: CredentialStore = field(default_factory=NoCredentials)  # claves de API (Woot)
 
@@ -107,6 +95,7 @@ class _Tally:
     duplicates: int = 0
     skipped: int = 0
     held: int = 0
+    filtered: Counter[str] = field(default_factory=Counter)  # motivo → ofertas sin mérito
 
 
 def due_channels(
@@ -158,9 +147,7 @@ def run_channels(
         conn,
         now,
         topics,
-        _Recent(conn, now - RECENT_WINDOW),
         is_quiet(now, params.quiet_start, params.quiet_end),
-        params.glob.min_price,
         params.daily_cards,
         interests,
         interest_cap,
@@ -189,6 +176,8 @@ def run_channels(
             skipped=tally.skipped,
             held=tally.held,
         )
+        for reason, count in sorted(tally.filtered.items()):
+            event(log, "channel_filtered", source=r.code, count=count, code=reason)
         total.sent += tally.sent
         total.duplicates += tally.duplicates
         total.skipped += tally.skipped
@@ -289,7 +278,7 @@ def _read_unordered(
 
 def _mark(step: _Step, code: str, post: ChannelPost, topic: str) -> None:
     """Guarda la publicación como vista sin enviarla: la primera lectura de un feed sin orden o
-    lo que no compensa por casillero. No cuenta como original para los duplicados."""
+    lo que no tiene mérito. No cuenta como original para los duplicados."""
     db.insert_channel_post(
         step.conn,
         code,
@@ -306,10 +295,14 @@ def _mark(step: _Step, code: str, post: ChannelPost, topic: str) -> None:
     )
 
 
-def _worth_by_casillero(post: ChannelPost, topic: str, min_price: Mapping[Currency, int]) -> bool:
-    """Por casillero no compensan lo barato ni el mercado; lo que envía directo a Colombia
-    no tiene este filtro (calidad de las ofertas, 2026-10-22)."""
-    return topic != GROCERY_TOPIC and post.price.minor >= min_price[post.price.currency]
+def _discard(
+    step: _Step, code: str, post: ChannelPost, topic: str, reason: str, tally: _Tally
+) -> None:
+    """Sin mérito: queda vista, salvo la que solo espera votos (se mira en la lectura siguiente)."""
+    if reason != "low_score":
+        _mark(step, code, post, topic)
+    tally.skipped += 1
+    tally.filtered[reason] += 1
 
 
 def _fetch(
@@ -375,24 +368,32 @@ def _handle(
         tally.skipped += 1
         return
     topic = assign_channel_topic(post, step.topics.channel_rules)
-    hit = match_interest(post.title, step.interests)
-    interest = hit.name if hit is not None else None  # salta el perfil y el casillero (§3.3)
-    # Sin interés sale solo lo del perfil (ADR 0013) y, por casillero, lo que compensa.
-    alone = step.topics.params[topic].mode == "card" and (
-        not post.casillero or _worth_by_casillero(post, topic, step.min_price)
-    )
-    if interest is None and not alone:
-        _mark(step, code, post, topic)  # solo queda vista
-        tally.skipped += 1
+    merit = step.topics.merit
+    if is_unusable(post.title, merit):
+        _discard(step, code, post, topic, "unusable", tally)
         return
-    dup = find_duplicate(post, step.recent.get())
-    title_norm = normalize_title(post.title)
+    reason = rejection(post, topic, step.topics.params[topic].mode, merit)
+    hit = match_interest(post.title, step.interests)
+    interest = hit.name if hit is not None else None  # salta la regla de mérito y su marca
+    if interest is None and reason is not None:
+        _discard(step, code, post, topic, reason, tally)
+        return
+    similar = db.similar_channel_posts(
+        conn, post.price.currency.value, post.price.minor, now - REPEAT_WINDOW
+    )
+    dup = find_duplicate(post, similar, now)
+    brand = brand_of(post.title, merit) if dup is None and interest is None else None
+    if brand is not None and (
+        db.count_brand_posts(conn, topic, brand, now - DUPLICATE_WINDOW) >= merit.brand_cards
+    ):
+        _discard(step, code, post, topic, "brand_cap", tally)
+        return
     inserted = db.insert_channel_post(
         conn,
         code,
         post.post_id,
         published_at=post.published_at,
-        title_norm=title_norm,
+        title_norm=normalize_title(post.title),
         price_minor=post.price.minor,
         currency=post.price.currency.value,
         coupon=post.coupon,
@@ -405,7 +406,7 @@ def _handle(
         return
     if not inserted:
         return
-    slot = Slot(code, topic, AlertKind.COMMUNITY_DEAL, None, interest, alone)
+    slot = Slot(code, topic, AlertKind.COMMUNITY_DEAL, None, interest, reason is None)
     line = held_channel_line(post)
     if admit(conn, slot, now, step.daily_cards, line, step.interest_cap):
         msg = render_channel_deal(post, topic, interest)
@@ -423,15 +424,5 @@ def _handle(
             card=channel_card(post, topic, interest),
         )
         tally.sent += 1
-    else:
+    else:  # también es la original: la misma oferta en otro canal es un duplicado
         tally.held += 1
-    # Retenida también es la original: la misma oferta en otro canal es un duplicado.
-    step.recent.get().append(
-        db.RecentPost(
-            f"{code}:{post.post_id}",
-            title_norm,
-            post.price.minor,
-            post.price.currency.value,
-            post.coupon,
-        )
-    )

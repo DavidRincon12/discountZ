@@ -67,8 +67,8 @@ class GlobalParams:
     jump_window: timedelta = 7 * DAY
     gap_before: timedelta = 7 * DAY
     min_abs: Mapping[Currency, int] = field(default_factory=_min_abs)
-    # Calidad de las ofertas (2026-10-22): precio mínimo del «antes» del rastreo y de lo que llega
-    # por casillero, y ahorro mínimo del rastreo (el de los seguimientos sigue en `min_abs`).
+    # Calidad de las ofertas (2026-10-22): precio mínimo del «antes» y ahorro mínimo del rastreo
+    # (el de los seguimientos sigue en `min_abs`; el piso de los canales, en `[merit]`, ADR 0023).
     min_price: Mapping[Currency, int] = field(default_factory=_min_price)
     catalog_min_saving: Mapping[Currency, int] = field(default_factory=_catalog_min_saving)
     rarity_tol_bp: int = 50

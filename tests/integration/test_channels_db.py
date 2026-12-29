@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 import pytest
 
+from discountz.domain.merit import compile_brand
 from discountz.infra import db as dbm
 from discountz.infra.migrate import current_version, migrate
 
@@ -25,17 +26,19 @@ def _post(
     price: int = 3000,
     currency: str = "USD",
     baseline: bool = False,
+    title: str = "armatus playstation 5",
+    topic: str = "tecnologia",
 ) -> bool:
     return dbm.insert_channel_post(
         conn,
         code,
         post_id,
         published_at=seen,
-        title_norm="armatus playstation 5",
+        title_norm=title,
         price_minor=price,
         currency=currency,
         coupon=None,
-        topic="tecnologia",
+        topic=topic,
         duplicate_of=duplicate_of,
         now=seen,
         baseline=baseline,
@@ -73,15 +76,37 @@ def test_insert_channel_post_is_idempotent(db: psycopg.Connection) -> None:
     assert _post(db, "tg_cajitatech", 88168) is False
 
 
-def test_recent_posts_skip_duplicates_and_old(db: psycopg.Connection) -> None:
+def test_similar_posts_skip_duplicates_and_old(db: psycopg.Connection) -> None:
     _post(db, "tg_cajitatech", 88100, seen=T - timedelta(hours=25))
     _post(db, "tg_cajitatech", 88168)
     _post(db, "tg_clubgratis", 59510, duplicate_of="tg_cajitatech:88168")
-    recent = dbm.recent_channel_posts(db, T - timedelta(hours=24))
-    assert [r.key for r in recent] == ["tg_cajitatech:88168"]
-    assert recent[0] == dbm.RecentPost(
-        "tg_cajitatech:88168", "armatus playstation 5", 3000, "USD", None
-    )
+    similar = dbm.similar_channel_posts(db, "USD", 3000, T - timedelta(hours=24))
+    assert similar == [
+        dbm.RecentPost("tg_cajitatech:88168", "armatus playstation 5", 3000, "USD", None, T)
+    ]
+
+
+def test_similar_posts_stay_in_the_price_band(db: psycopg.Connection) -> None:
+    """Un ciclo no baja la ventana entera: solo lo que podría ser la misma oferta (± 10 %)."""
+    for i, price in enumerate((2727, 2728, 3333, 3334), start=1):
+        _post(db, "tg_cajitatech", i, price=price)
+    _post(db, "tg_cajitatech", 9, price=3000, currency="COP")
+    similar = dbm.similar_channel_posts(db, "USD", 3000, T - timedelta(days=7))
+    assert [r.price_minor for r in similar] == [2728, 3333]
+
+
+def test_brand_posts_count_whole_words_of_the_topic(db: psycopg.Connection) -> None:
+    levis = compile_brand(["Levi's", "Levis"])
+    code = "tg_cajitatech"
+    _post(db, code, 1, topic="moda", title="jean levi s 501 para hombre")
+    _post(db, code, 2, topic="moda", title="levis 505")
+    _post(db, code, 3, topic="moda", title="chaqueta trucker levis")
+    _post(db, code, 4, topic="moda", title="levistrauss 501")  # otra palabra
+    _post(db, code, 5, topic="hogar", title="forro levis")
+    _post(db, code, 6, topic="moda", title="levis 511", seen=T - timedelta(hours=25))
+    _post(db, code, 7, topic="moda", title="levis 512", duplicate_of=f"{code}:2")
+    _post(db, code, 8, topic="moda", title="levis 513", baseline=True)
+    assert dbm.count_brand_posts(db, "moda", levis, T - timedelta(hours=24)) == 3
 
 
 def test_delete_old_channel_posts(db: psycopg.Connection) -> None:
@@ -116,4 +141,4 @@ def test_channel_post_ids_only_of_that_channel(db: psycopg.Connection) -> None:
 def test_baseline_posts_are_known_but_never_originals(db: psycopg.Connection) -> None:
     _post(db, "dealnews", 22269285, baseline=True)
     assert dbm.channel_post_ids(db, "dealnews", [22269285]) == {22269285}
-    assert dbm.recent_channel_posts(db, T - timedelta(hours=24)) == []
+    assert dbm.similar_channel_posts(db, "USD", 3000, T - timedelta(hours=24)) == []

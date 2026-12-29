@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+import pytest
 
 from discountz.domain.community import (
     ChannelPost,
@@ -18,6 +20,7 @@ from discountz.domain.money import Currency, Money
 from discountz.domain.urls import SafeUrl
 
 T = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
+DAY = timedelta(days=1)
 USD_30 = Money(3000, Currency.USD)
 RULES = (
     ChannelRule("tecnologia", frozenset({"teclado", "reloj inteligente", "ps5", "tv", "laptop"})),
@@ -36,6 +39,7 @@ class Recent:
     price_minor: int
     currency: str
     coupon: str | None
+    seen_at: datetime
 
 
 def _post(
@@ -60,9 +64,14 @@ def _post(
 
 
 def _recent(
-    title: str, price: int = 3000, currency: str = "USD", coupon: str | None = None
+    title: str,
+    price: int = 3000,
+    currency: str = "USD",
+    coupon: str | None = None,
+    age: timedelta = timedelta(hours=1),
 ) -> Recent:
-    return Recent("tg_clubgratis:59510", normalize_title(title), price, currency, coupon)
+    norm = normalize_title(title)
+    return Recent("tg_clubgratis:59510", norm, price, currency, coupon, T - age)
 
 
 def test_title_tokens_drop_short_words() -> None:
@@ -72,34 +81,59 @@ def test_title_tokens_drop_short_words() -> None:
 def test_same_coupon_is_duplicate_ignoring_case() -> None:
     post = _post("TV OLED LG 55 pulgadas", coupon="TVZE10")
     recent = [_recent("Televisor diferente", price=3100, coupon="tvze10")]
-    assert find_duplicate(post, recent) == "tg_clubgratis:59510"
+    assert find_duplicate(post, recent, T) == "tg_clubgratis:59510"
 
 
 def test_shared_coupon_on_other_product_is_not_duplicate() -> None:
     # cajitatech 88165 (proyector, USD 39) y 88180 (carro, USD 14) traen el mismo cupón.
     post = _post("Carro Rodante SUNALLY de 3 niveles", Money(1400, Currency.USD), coupon="VVC3X6BP")
     recent = [_recent("proyector mini 4k", price=3900, coupon="VVC3X6BP")]
-    assert find_duplicate(post, recent) is None
+    assert find_duplicate(post, recent, T) is None
     cop = [_recent("carro rodante sunally", price=1400, currency="COP", coupon="VVC3X6BP")]
-    assert find_duplicate(post, cop) is None
+    assert find_duplicate(post, cop, T) is None
 
 
 def test_similar_title_and_price_is_duplicate() -> None:
     recent = [_recent("Armatus - PlayStation 5", price=3150)]
     # Jaccard 2/6 < 0,5: títulos demasiado distintos, aunque el precio coincida.
-    assert (
-        find_duplicate(_post("Armatus para PlayStation 5 juego de acción roguelike"), recent)
-        is None
-    )
+    other = _post("Armatus para PlayStation 5 juego de acción roguelike")
+    assert find_duplicate(other, recent, T) is None
     near = _post("Armatus PlayStation 5 juego")
-    assert find_duplicate(near, recent) == "tg_clubgratis:59510"
+    assert find_duplicate(near, recent, T) == "tg_clubgratis:59510"
     far = _post("Armatus PlayStation 5 juego", Money(4081, Currency.USD))
-    assert find_duplicate(far, recent) is None
+    assert find_duplicate(far, recent, T) is None
 
 
 def test_other_currency_is_not_duplicate() -> None:
     recent = [_recent("Armatus PlayStation 5 juego", price=3000, currency="COP")]
-    assert find_duplicate(_post("Armatus PlayStation 5 juego"), recent) is None
+    assert find_duplicate(_post("Armatus PlayStation 5 juego"), recent, T) is None
+
+
+@pytest.mark.parametrize(
+    ("price", "age", "repeated"),
+    [
+        (2700, DAY, True),  # hasta 24 h, ± 10 %
+        (2699, DAY, False),
+        (3000, 3 * DAY, True),
+        (2910, 3 * DAY, True),  # después, solo si no baja más de 3 %
+        (2909, 3 * DAY, False),
+        (3300, 3 * DAY, True),
+        (3301, 3 * DAY, False),  # mucho más cara: es otro modelo
+    ],
+)
+def test_same_deal_of_the_week_is_a_repeat_unless_it_gets_cheaper(
+    price: int, age: timedelta, repeated: bool
+) -> None:
+    post = _post("Armatus PlayStation 5 juego", Money(price, Currency.USD))
+    recent = [_recent("Armatus PlayStation 5 juego", age=age)]
+    assert (find_duplicate(post, recent, T) is not None) is repeated
+
+
+def test_shared_coupon_counts_only_for_a_day() -> None:
+    """Un cupón dura semanas y sirve para muchos productos: pasado el día, manda el título."""
+    post = _post("TV OLED LG 55 pulgadas", coupon="TVZE10")
+    recent = [_recent("Televisor diferente", coupon="TVZE10", age=2 * DAY)]
+    assert find_duplicate(post, recent, T) is None
 
 
 def test_topic_by_hashtag_and_title() -> None:
