@@ -260,15 +260,18 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
         forum_topics=params.forum_topics,
     )
     status: CycleStatus = "partial" if any(r.failed for r in runs) else "ok"
+    error_code = "telegram_forbidden" if delivery.forbidden else None
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # Rojo (un correo de GitHub) solo en el primer ciclo del día UTC: en todos serían 720 correos.
+    exit_code = 1 if error_code and not db.run_error_since(conn, error_code, today) else 0
     counters = db.RunCounters(
         requests=sum(r.http.used for r in runs),
         alerts_created=collector.alerts_created,
         messages_sent=delivery.sent,
         updates_processed=updates,
-        error_code="telegram_forbidden" if delivery.forbidden else None,
+        error_code=error_code,
     )
     db.finish_run(conn, run_id, now, status, counters)
-    exit_code = 1 if delivery.forbidden else 0
     event(
         log,
         "cycle_finished",

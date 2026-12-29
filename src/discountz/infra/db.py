@@ -1483,6 +1483,12 @@ def recent_run_statuses(conn: psycopg.Connection, n: int) -> list[str]:
     return [str(r[0]) for r in rows]
 
 
+def run_error_since(conn: psycopg.Connection, error_code: str, since: datetime) -> bool:
+    """¿Algún ciclo desde `since` terminó con ese código?"""
+    query = "SELECT 1 FROM discountz.run WHERE started_at >= %s AND error_code = %s LIMIT 1"
+    return conn.execute(query, (since, error_code)).fetchone() is not None
+
+
 # ───────────── Mantenimiento (spec §2.4)
 
 BATCH = 5000
