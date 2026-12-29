@@ -205,7 +205,7 @@ class _Run:
         )
         self.ctx = SourceContext(self.http, deps.credentials, end, now)
         self.pages = self.items = self.changes = self.alerts = 0
-        self.off_profile = 0  # candidatos de temas que no van en tarjeta (ADR 0013)
+        self.off_profile = 0  # leídos que no pueden ir en tarjeta (ADR 0013 y 0024)
         self.fail_streak = 0  # lecturas fallidas seguidas
         self.ok_pages = 0
         self.stored: int | None = None  # publicaciones guardadas o seguidas, para el tope
@@ -588,20 +588,25 @@ class _Run:
             return
         self.pages += 1
         self.items += len(items)
-        params = self.deps.topics.params
-        read = [(o.external_id, o.price.minor) for o in items]
+        params, glob = self.deps.topics.params, self.deps.params.glob
+        tags = {o.external_id: (self.topic_of(o, topics), self.interest_of(o)) for o in items}
+        inside = {ext for ext, tag in tags.items() if self.in_profile(*tag)}
+        self.off_profile += sum(o.external_id not in inside for o in items)
+        if self.deps.max_items is not None:  # con tope, lo que no puede salir deja su lugar
+            gone = db.delete_catalog_items(self.conn, self.code, tags.keys() - inside)
+            self.stored = None if self.stored is None else self.stored - gone
+        if not inside:
+            return
+        read = [(o.external_id, o.price.minor) for o in items if o.external_id in inside]
         states = db.load_catalog_page(self.conn, self.code, read, self.now)
         # Lo guardado que no cambió no está en `states`: ni se trabaja ni se escribe (ADR 0024).
-        items = self.within_cap([o for o in items if o.external_id in states], states)
-        peers = self.model_peers(items)
+        work = self.within_cap([o for o in items if o.external_id in states], states)
+        peers = self.model_peers(work, items)
         rows: dict[str, db.CatalogRow] = {}
         found: list[_Found] = []
-        for o in items:
-            topic = self.topic_of(o, topics)
+        for o in work:
+            topic, interest = tags[o.external_id]
             prev = states[o.external_id]
-            hit = match_interest(o.title or "", self.deps.interests)
-            interest = hit.name if hit is not None else None
-            glob = self.deps.params.glob
             state, cand, changed = observe(
                 prev, o, self.now, params[topic], glob, floors=interest is None
             )
@@ -613,12 +618,8 @@ class _Run:
             if is_service_title(o.title):  # garantías y servicios no son ofertas
                 continue
             best = self.best_candidate(prev, o, cand, peers, topic, interest)
-            if best is None:
-                continue
-            if not self.carded(o, topic, interest):
-                self.off_profile += 1  # se guarda sin confirmar
-                continue
-            found.append(best)
+            if best is not None and self.carded(o, topic, interest):
+                found.append(best)
         fresh = _cheapest_per_model([f for f in found if not self.duplicate(f)])
         # Un candidato no mueve su estado hasta que la confirmación responda: si falla por red,
         # bloqueo o corte, la próxima lectura lo vuelve a detectar (revisión final, hallazgo 2).
@@ -631,15 +632,22 @@ class _Run:
         if fresh and confirm:
             self.confirm(fresh, real)
 
+    def in_profile(self, topic: str, interest: str | None) -> bool:
+        """¿Puede ir algún día en tarjeta? Un interés salta el perfil de temas y eBay sale solo con
+        uno (ADR 0023). Lo que no puede, ni se guarda (ADR 0024)."""
+        if self.code == EBAY and self.deps.params.ebay.interest_only:
+            return interest is not None
+        return interest is not None or self.deps.topics.params[topic].mode == "card"
+
     def carded(self, o: CatalogObservation, topic: str, interest: str | None) -> bool:
-        """¿Puede ir en tarjeta? Un interés salta el perfil de temas; eBay sale solo con uno y
-        desde su precio mínimo (ADR 0023)."""
-        if interest is None and self.deps.topics.params[topic].mode != "card":
-            return False
-        if self.code != EBAY:
-            return True
-        ebay = self.deps.params.ebay
-        return o.price.minor >= ebay.min_card_usd and not (interest is None and ebay.interest_only)
+        """¿Va en tarjeta a este precio? Bajo el mínimo de eBay se guarda igual: cuenta para la
+        mediana de su modelo."""
+        floor = self.deps.params.ebay.min_card_usd if self.code == EBAY else 0
+        return o.price.minor >= floor and self.in_profile(topic, interest)
+
+    def interest_of(self, o: CatalogObservation) -> str | None:
+        hit = match_interest(o.title or "", self.deps.interests)
+        return hit.name if hit is not None else None
 
     def topic_of(self, o: CatalogObservation, topics: Mapping[str, str] | None) -> str:
         """El tema dado (semilla o fila) si sigue en el perfil; si no, el de la ruta."""
@@ -665,16 +673,18 @@ class _Run:
         self.stored += sum(1 for o in items if states[o.external_id] is None)
         return items
 
-    def model_peers(self, items: Sequence[CatalogObservation]) -> dict[str, list[tuple[str, int]]]:
-        """Pares guardados más los de esta misma página, con el precio de la página: las
-        publicaciones de un modelo suelen salir juntas, así que la primera lectura de una
-        categoría también compara."""
+    def model_peers(
+        self, items: Sequence[CatalogObservation], page: Sequence[CatalogObservation]
+    ) -> dict[str, list[tuple[str, int]]]:
+        """Pares guardados de los modelos de `items` más los de toda la página, con el precio de la
+        página: las publicaciones de un modelo suelen salir juntas, así que la primera lectura de
+        una categoría también compara."""
         keys = sorted({o.model_key for o in items if o.model_key is not None})
         stored = db.model_peer_prices(self.conn, self.code, keys, self.now - MODEL_WINDOW)
-        merged = {k: dict(v) for k, v in stored.items()}
-        for o in items:
-            if o.model_key is not None:
-                merged.setdefault(o.model_key, {})[o.external_id] = o.price.minor
+        merged = {k: dict(stored.get(k, ())) for k in keys}
+        for o in page:
+            if o.model_key is not None and o.model_key in merged:
+                merged[o.model_key][o.external_id] = o.price.minor
         return {k: list(v.items()) for k, v in merged.items()}
 
     def best_candidate(

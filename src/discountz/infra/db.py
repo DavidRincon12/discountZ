@@ -6,7 +6,7 @@ Reglas: transacciones cortas con `with conn.transaction()` y nunca HTTP dentro d
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -1974,6 +1974,18 @@ def model_peer_prices(
     for key, ext, price in rows:
         out.setdefault(key, []).append((ext, int(price)))
     return out
+
+
+def delete_catalog_items(
+    conn: psycopg.Connection, source: str, external_ids: Collection[str]
+) -> int:
+    """Borra esas publicaciones de la fuente; devuelve cuántas estaban guardadas."""
+    if not external_ids:
+        return 0
+    return conn.execute(
+        "DELETE FROM discountz.catalog_item WHERE source = %s AND external_id = ANY(%s)",
+        (source, list(external_ids)),
+    ).rowcount
 
 
 def count_catalog_items(conn: psycopg.Connection, source: str) -> int:

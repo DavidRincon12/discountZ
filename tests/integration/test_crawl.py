@@ -803,9 +803,20 @@ def test_drop_in_a_non_card_topic_is_not_confirmed(
     assert "skipped=1" in done.split()
     assert "listings" not in transport.kinds()
     assert count(db, "alert") == 0
-    # La fila sí se guarda con el precio nuevo, como cualquier lectura sin candidato.
-    where = "external_id = '123' AND topic = 'belleza' AND price_minor = 119900"
+    # Lo que no puede salir no se guarda ni pisa el histórico (ADR 0024).
+    where = "external_id = '123' AND topic = 'tecnologia' AND price_minor = 199900"
     assert count(db, "catalog_item", where) == 1
+
+
+def test_product_in_an_off_category_keeps_its_history(db: psycopg.Connection) -> None:
+    """La tienda lo muestra en Belleza y en Tecnología: leerlo primero en la categoría apagada
+    gastaba la bajada y la de Tecnología ya no la veía."""
+    seed_history(db, "123", 199_900)
+    drop = obs("123", 119_900)
+    pages = {"C:/1/": [[replace(drop, category_path="/Belleza/Maquillaje/")]], "C:/2/": [[drop]]}
+    src = FakeCatalog(pages, offers={"123": offer("123", 119_900)})
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T, minutes=60).alerts == 1
 
 
 def test_drop_in_a_card_topic_still_alerts(db: psycopg.Connection) -> None:
@@ -1070,7 +1081,60 @@ def test_ebay_without_an_interest_neither_alerts_nor_spends_quota(db: psycopg.Co
     assert run_crawl(d, T, minutes=60).alerts == 0
     assert "listings" not in transport.kinds()
     saved = repo.load_catalog_states(db, EBAY, ["900000000001"])["900000000001"]
-    assert saved.price_minor == 6_000
+    assert saved.price_minor == 8_000  # ni se guarda
+
+
+def ebay_page(*items: tuple[str, str, int], model: str | None = None) -> list[CatalogObservation]:
+    """Publicaciones `(id, título, precio)` como las da la búsqueda de eBay."""
+    return [replace(eobs(ext, price, model), title=title) for ext, title, price in items]
+
+
+def test_ebay_does_not_store_what_no_interest_asks_for(
+    db: psycopg.Connection, caplog: pytest.LogCaptureFixture
+) -> None:
+    page = ebay_page(
+        ("900000000001", "Vintage lamp", 9_000), ("900000000002", "Kingston DDR5 32GB", 9_000)
+    )
+    d, _ = deps(db, ebay_source(page, {}), Clock(), interests=(RAM,), ebay=EBAY_STRICT)
+    with caplog.at_level(logging.INFO, logger="discountz"):
+        run_crawl(d, T, minutes=60)
+    ids = [o.external_id for o in page]
+    assert set(repo.load_catalog_states(db, EBAY, ids)) == {"900000000002"}
+    (done,) = [m for m in caplog.messages if m.startswith("crawl_done")]
+    assert {"count=2", "skipped=1"} <= set(done.split())
+
+
+def test_ebay_frees_the_cap_from_listings_no_interest_asks_for(db: psycopg.Connection) -> None:
+    """Con el tope lleno de lo que no puede salir, la semana del 14-dic no entró nada nuevo."""
+    for ext in ("800000000001", "800000000002", "800000000003"):
+        seed_ebay(db, ext, 9_000, model=None)
+    pages = [
+        ebay_page(("800000000001", "Corsair DDR5 32GB", 9_000), ("800000000002", "Lamp", 9_000)),
+        ebay_page(("800000000003", "Vintage lamp", 9_000)),
+        ebay_page(("900000000001", "Kingston DDR5 32GB", 9_000)),
+    ]
+    src = FakeCatalog({"293": pages}, code=EBAY, currency=Currency.USD, max_batch=1)
+    d, _ = deps(db, src, Clock(), max_items=2, interests=(RAM,), ebay=EBAY_STRICT)
+    run_crawl(d, T, minutes=60)
+    stored = db.execute("SELECT external_id FROM discountz.catalog_item ORDER BY 1").fetchall()
+    assert stored == [("800000000001",), ("900000000001",)]
+
+
+def test_listings_outside_the_profile_still_count_as_peers(db: psycopg.Connection) -> None:
+    """Sus precios sirven para la mediana del modelo aunque ellas no se guarden."""
+    rest = [(f"80000000000{i}", "Crucial Pro 32GB kit", 10_000) for i in range(5)]
+    page = ebay_page(*rest, ("900000000001", "Crucial Pro DDR5 32GB", 8_000), model=MODEL)
+    src = ebay_source(page, {"900000000001": 8_000})
+    d, _ = deps(db, src, Clock(), interests=(RAM,), ebay=EBAY_STRICT)
+    assert run_crawl(d, T, minutes=60).alerts == 1
+    (row,) = repo.claim_outbox(db, 10, T)
+    assert row.card is not None
+    assert (row.card["kind"], row.card["usual_minor"], row.card["peers"]) == (
+        "model_low",
+        10_000,
+        5,
+    )
+    assert count(db, "catalog_item") == 1
 
 
 def test_ebay_interest_card_starts_at_its_floor(db: psycopg.Connection) -> None:

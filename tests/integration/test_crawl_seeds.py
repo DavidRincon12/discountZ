@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 import psycopg
@@ -193,8 +193,8 @@ def test_refresh_reads_tracked_items_and_marks_checked(db: psycopg.Connection) -
     store_row(db, ML, "MCO2", B, topic="hogar", price=900_000, at=T - 25 * HOUR)
     store_row(db, ML, "MCO3", C, topic="tema_viejo", price=800_000, at=T - 25 * HOUR)
     store_row(db, ML, "MCO4", D, topic="belleza", price=700_000, at=T - 25 * HOUR)  # apagado
-    hot = {"MCO1": meli("MCO1", 1_000_000), "MCO3": meli("MCO3", 800_000)}
-    src = FakeEanCatalog({}, hot=hot)
+    phone = replace(meli("MCO3", 800_000), category_path="/Tecnología/Celulares/")
+    src = FakeEanCatalog({}, hot={"MCO1": meli("MCO1", 1_000_000), "MCO3": phone})
     d, transport = deps(db, src, Clock())
     run_crawl(d, T, minutes=30)
     rows = db.execute(
@@ -205,7 +205,7 @@ def test_refresh_reads_tracked_items_and_marks_checked(db: psycopg.Connection) -
     assert rows == [
         ("MCO1", A, "tecnologia", T, T),
         ("MCO2", B, "hogar", T - 25 * HOUR, T),  # sin vendedores: marcada, no vista
-        ("MCO3", C, "otros", T, T),  # tema que ya no existe: el de la ruta
+        ("MCO3", C, "tecnologia", T, T),  # tema que ya no existe: el de la ruta
         ("MCO4", D, "belleza", T - 25 * HOUR, None),
     ]
     assert transport.kinds().count("items") == 3

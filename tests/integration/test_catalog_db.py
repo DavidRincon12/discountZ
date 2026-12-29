@@ -309,6 +309,17 @@ def test_save_page_keeps_model_key_when_missing(db: psycopg.Connection) -> None:
     assert r == ("123456",)
 
 
+def test_delete_catalog_items_only_in_its_source(db: psycopg.Connection) -> None:
+    repo.save_catalog_page(db, "ebay_us", [row("1", 1), row("2", 2)], T)
+    repo.save_catalog_page(db, "exito", [row("1", 99_900)], T)
+    assert repo.delete_catalog_items(db, "ebay_us", ["1", "9"]) == 1
+    assert repo.delete_catalog_items(db, "ebay_us", []) == 0
+    left = db.execute(
+        "SELECT source, external_id FROM discountz.catalog_item ORDER BY 1"
+    ).fetchall()
+    assert left == [("ebay_us", "2"), ("exito", "1")]
+
+
 def test_count_catalog_items(db: psycopg.Connection) -> None:
     repo.save_catalog_page(db, "ebay_us", [ebay("222222222", 1), ebay("333333333", 2)], T)
     repo.save_catalog_page(db, "exito", [row("1", 99_900)], T)
