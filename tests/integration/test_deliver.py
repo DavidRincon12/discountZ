@@ -244,6 +244,7 @@ def test_compose_assigns_topic_from_category(db: psycopg.Connection) -> None:
     for ext, source, category, kind in (
         ("1", "exito", "componentes", "good_deal"),
         ("2", "slickdeals", "tecnologia", "community_deal"),
+        ("3", "exito", "tecnologia", "price_error"),
     ):
         db.execute(
             """INSERT INTO discountz.listing (source, external_id, canonical_url, title, category,
@@ -260,7 +261,7 @@ def test_compose_assigns_topic_from_category(db: psycopg.Connection) -> None:
     topics: dict[str, str] = dict(
         db.execute("SELECT dedup_key, topic FROM discountz.outbox ORDER BY id").fetchall()
     )
-    assert sorted(topics.values()) == ["comunidad_us", "tecnologia"]
+    assert sorted(topics.values()) == ["comunidad_us", "errores", "tecnologia"]
 
 
 def test_deliver_without_any_topic_sends_to_general_without_notice(
@@ -426,8 +427,8 @@ def test_compose_sends_storm_price_errors_of_a_store_in_one_message(
             (ext,),
         )
     assert compose_alerts(db, {}, T, load_params()) == 1
-    row = db.execute("SELECT purpose, body_html, silent FROM discountz.outbox").fetchone()
+    row = db.execute("SELECT purpose, body_html, silent, topic FROM discountz.outbox").fetchone()
     assert row is not None
-    kind, text, silent = row
-    assert (kind, silent) == ("digest", False)
+    kind, text, silent, topic = row
+    assert (kind, silent, topic) == ("digest", False, "errores")
     assert "2 errores de precio a la vez" in text

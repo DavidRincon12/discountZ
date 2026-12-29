@@ -25,7 +25,7 @@ from discountz.config import AppParams
 from discountz.domain.decide import PendingAlert, group_summaries
 from discountz.domain.model import AlertKind, Flag
 from discountz.domain.money import Money
-from discountz.domain.topics import CATEGORY_TOPIC, DEFAULT_TOPIC
+from discountz.domain.topics import CATEGORY_TOPIC, DEFAULT_TOPIC, ERRORS_TOPIC
 from discountz.infra import db
 
 ALERT_TTL = timedelta(hours=12)
@@ -73,7 +73,10 @@ def reduced_view(a: db.UnqueuedAlert) -> AlertView:
 
 
 def topic_for(a: db.UnqueuedAlert) -> str:
-    """Tema del grupo de Telegram para una alerta de la v1: Slickdeals va a `comunidad_us`."""
+    """Tema del grupo de Telegram para una alerta de la v1: los errores de precio van a
+    `errores` y Slickdeals a `comunidad_us`."""
+    if a.kind is AlertKind.PRICE_ERROR:
+        return ERRORS_TOPIC
     if a.source == "slickdeals" or a.kind is AlertKind.COMMUNITY_DEAL:
         return "comunidad_us"
     return CATEGORY_TOPIC.get(a.category, DEFAULT_TOPIC)

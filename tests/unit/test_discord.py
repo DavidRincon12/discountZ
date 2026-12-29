@@ -9,7 +9,7 @@ from pydantic import SecretStr
 
 from discountz.app.discord import split_message, to_markdown
 from discountz.domain.errors import DiscordError, DiscordOff, DiscordRejected
-from discountz.infra.discord import DiscordWebhook
+from discountz.infra.discord import DiscordWebhook, parse_routes
 from discountz.infra.http import FakeHttp, HttpResponse
 
 URL = "https://discord.com/api/webhooks/123456/secreto-de_prueba"
@@ -115,3 +115,22 @@ def test_split_message_cuts_between_lines() -> None:
     assert "\n".join(parts).split("\n") == [line] * 50
     assert split_message("corto") == ["corto"]
     assert [len(p) for p in split_message("x" * 2500)] == [2000, 500]
+
+
+def test_parse_routes_forgives_the_format_and_counts_what_it_skips() -> None:
+    text = f"""
+    tecnologia {URL}
+    #Hogar = {URL}
+
+    moda={URL}
+    tecnolgia {URL}
+    libros
+    otros https://example.com/x
+    """
+    routes, bad = parse_routes(text, {"tecnologia", "hogar", "moda", "libros", "otros"})
+    assert {name: url.get_secret_value() for name, url in routes.items()} == {
+        "tecnologia": URL,
+        "hogar": URL,
+        "moda": URL,
+    }
+    assert bad == 3

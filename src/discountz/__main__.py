@@ -25,6 +25,7 @@ from discountz.app.crawl import (
     run_crawl_reconnecting,
 )
 from discountz.app.cycle import CycleDeps, run_cycle
+from discountz.app.discord import ROUTES
 from discountz.app.interests import active_interests
 from discountz.config import (
     InterestsConfig,
@@ -40,7 +41,7 @@ from discountz.domain.errors import ConfigError, LeaseBusy, TelegramError
 from discountz.domain.interests import Interest
 from discountz.infra.credentials import EnvCredentials
 from discountz.infra.db import SCHEMA_VERSION, connect, schema_version
-from discountz.infra.discord import DiscordWebhook
+from discountz.infra.discord import DiscordWebhook, parse_routes
 from discountz.infra.healthchecks import Healthchecks
 from discountz.infra.http import CATALOG_MAX_BODY_BYTES, CurlClient, HttpClient, HttpxClient
 from discountz.infra.log import configure_logging, event, install_excepthook
@@ -251,6 +252,16 @@ def _cmd_run() -> int:
     api = HttpxClient("telegram")
     pics = HttpxClient("fotos")
     hook = settings.discord_webhook_url
+    listed = settings.discord_webhooks
+    routes, bad = parse_routes(listed.get_secret_value() if listed else "", ROUTES)
+    if bad:
+        event(
+            logging.getLogger("discountz"),
+            "discord_off",
+            logging.ERROR,
+            code="bad_route",
+            count=bad,
+        )
     health = Healthchecks(settings.healthchecks_url, api)
     holder = (
         f"gh:{settings.gh_run_id}:{settings.gh_run_attempt or 1}"
@@ -283,6 +294,7 @@ def _cmd_run() -> int:
                     credentials=EnvCredentials(settings),
                     photos=pics,
                     discord=DiscordWebhook(hook, api) if hook else None,
+                    discord_routes={n: DiscordWebhook(u, api) for n, u in routes.items()},
                     topics=topics,
                     interests=interests,
                 ),

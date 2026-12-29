@@ -38,6 +38,7 @@ def enqueue(
     ttl: timedelta = timedelta(hours=12),
     card: dict[str, object] | None = None,
     created: datetime = T,
+    topic: str | None = None,
 ) -> int:
     oid = repo.enqueue(
         conn,
@@ -48,6 +49,7 @@ def enqueue(
         now=created,
         ttl=ttl,
         card=card,
+        topic=topic,
         reply_markup={
             "inline_keyboard": [
                 [{"text": "Ver oferta", "url": f"https://www.exito.com/{key}"}],
@@ -205,3 +207,68 @@ def test_card_that_cannot_be_drawn_goes_as_text(db: psycopg.Connection) -> None:
     enqueue(db, "buena", priority=5)
     sent, http = run(db)
     assert (sent, len(http.calls), http.uploads) == (2, 2, [])
+
+
+ROUTE = "https://discord.com/api/webhooks/9/"
+
+
+def fan_out(
+    conn: psycopg.Connection, down: dict[str, int] | None = None
+) -> tuple[dict[str, list[str]], FakeHttp]:
+    """Corre el pase con los canales `tecnologia`, `otros` y `telegram`; qué llegó a cada uno."""
+    names = ("general", "tecnologia", "otros", "telegram")
+    http = FakeHttp({f"{ROUTE}{n}?wait=true": resp((down or {}).get(n, 200)) for n in names})
+    hooks = {n: DiscordWebhook(SecretStr(f"{ROUTE}{n}"), http) for n in names}
+    deliver_discord(
+        conn,
+        hooks.pop("general"),
+        T,
+        sleep=lambda s: None,
+        monotonic=lambda: 0.0,
+        deadline=100.0,
+        routes=hooks,
+    )
+    got: dict[str, list[str]] = {}
+    for _, url, body in http.calls:
+        name = url.removeprefix(ROUTE).removesuffix("?wait=true")
+        got.setdefault(name, []).append(str(body and body["content"]).split("**")[1])
+    return got, http
+
+
+def test_each_offer_is_copied_to_its_channels(db: psycopg.Connection) -> None:
+    enqueue(db, "tienda", topic="tecnologia")
+    enqueue(db, "canal:tg_clubgratis:1", topic="tecnologia")
+    enqueue(db, "canal:slickdeals_amazon:1", topic="belleza")
+    enqueue(db, "resumen", purpose="digest")
+    got, http = fan_out(db)
+    tg, us = "canal:tg\\_clubgratis:1", "canal:slickdeals\\_amazon:1"
+    assert got == {
+        "general": ["tienda", tg, us, "resumen"],
+        "tecnologia": ["tienda", tg],
+        "telegram": [tg],
+        "otros": [us],
+    }
+    silent = {url: body["flags"] for _, url, body in http.calls if body}
+    assert silent[f"{ROUTE}general?wait=true"] == 4
+    assert silent[f"{ROUTE}tecnologia?wait=true"] == 4 | 4096
+
+
+@pytest.mark.parametrize(("status", "tries"), [(404, 1), (500, 2)])
+def test_a_broken_channel_never_stops_the_rest(
+    db: psycopg.Connection, status: int, tries: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    enqueue(db, "canal:tg_ofertu:1", topic="tecnologia")
+    enqueue(db, "canal:tg_ofertu:2", topic="tecnologia")
+    got, _ = fan_out(db, {"tecnologia": status})
+    assert {name: len(sent) for name, sent in got.items()} == {
+        "general": 2,
+        "tecnologia": tries,
+        "telegram": 2,
+    }
+    assert "ref=tecnologia" in caplog.text
+    assert pending(db) == []
+
+
+def test_nothing_is_copied_when_the_general_channel_fails(db: psycopg.Connection) -> None:
+    enqueue(db, "uno", topic="tecnologia")
+    assert list(fan_out(db, {"general": 500})[0]) == ["general"]
