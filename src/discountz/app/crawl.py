@@ -847,7 +847,7 @@ class _Run:
                 card=card,
             )
             db.mark_alerts_queued(self.conn, [alert_id], outbox_id)
-            if is_error:
+            if is_error and self.deps.params.forum_topics:
                 db.enqueue(
                     self.conn,
                     "alert",

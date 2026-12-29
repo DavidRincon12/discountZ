@@ -391,16 +391,7 @@ class Collector:
             else:
                 db.activate_watch(self.conn, watch.id, listing_id)
                 text = _follow_reply(watch.id, title, offer)
-            db.enqueue(
-                self.conn,
-                "reply",
-                text,
-                priority=1,
-                dedup_key=f"follow:{watch.id}",
-                now=self.now,
-                ttl=REPLY_TTL,
-                reply_to_message_id=watch.reply_to_message_id,
-            )
+            self._answer(watch, text)
 
         self.process_offer(
             r, out.offer, "detail", category=watch.requested_category, on_listing=attach
@@ -410,19 +401,28 @@ class Collector:
         if not_found and watch.consecutive_not_found + 1 >= GONE_AFTER:
             with self.conn.transaction():
                 db.delete_watch(self.conn, watch.id)
-                db.enqueue(
-                    self.conn,
-                    "reply",
+                self._answer(
+                    watch,
                     f"No encontré el producto de p{watch.id} en {source_name(r.code)}; "
                     "lo dejé de seguir.",
-                    priority=1,
-                    dedup_key=f"follow:{watch.id}",
-                    now=self.now,
-                    ttl=REPLY_TTL,
-                    reply_to_message_id=watch.reply_to_message_id,
                 )
             return
         self._reschedule(r, watch, failed=not not_found, not_found=not_found)
+
+    def _answer(self, watch: db.WatchRow, text: str) -> None:
+        """Cierra un `/seguir`. Un seguimiento automático no lo pidió David: va en silencio."""
+        if watch.auto:
+            return
+        db.enqueue(
+            self.conn,
+            "reply",
+            text,
+            priority=1,
+            dedup_key=f"follow:{watch.id}",
+            now=self.now,
+            ttl=REPLY_TTL,
+            reply_to_message_id=watch.reply_to_message_id,
+        )
 
     def _search(self, r: SourceRun, search_id: int) -> None:
         row = db.get_search(self.conn, search_id)

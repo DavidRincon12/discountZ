@@ -251,6 +251,10 @@ class _Cards(_Strict):
     daily_per_source: NonNeg = 50
 
 
+class _Telegram(_Strict):
+    forum_topics: bool = False
+
+
 class _Ebay(_Strict):
     ship_to_zip: Annotated[str, Field(pattern=r"^[0-9]{5}$")] = "33166"
     items_per_partition: Annotated[int, Field(ge=1, le=200)] = 75
@@ -275,6 +279,7 @@ class _Params(_Strict):
     crawl: dict[str, _Crawl] = Field(default_factory=dict)
     channels: _Channels = Field(default_factory=_Channels)
     cards: _Cards = Field(default_factory=_Cards)
+    telegram: _Telegram = Field(default_factory=_Telegram)
     ebay: _Ebay = Field(default_factory=_Ebay)
     mercadolibre: _Meli = Field(default_factory=_Meli)
 
@@ -313,6 +318,7 @@ class AppParams:
     ebay: EbayParams = EbayParams()
     meli: MeliParams = MeliParams()
     daily_cards: int = 50  # tarjetas por fuente al día; el resto va al resumen (ADR 0012)
+    forum_topics: bool = False  # el grupo tiene Temas: cada oferta va al suyo
 
 
 def _days(n: int) -> timedelta:
@@ -433,6 +439,7 @@ def load_params(path: Path = PARAMS_PATH) -> AppParams:
         ),
         channel_interval=timedelta(minutes=raw.channels.interval_min),
         daily_cards=raw.cards.daily_per_source,
+        forum_topics=raw.telegram.forum_topics,
         ebay=EbayParams(
             ship_to_zip=raw.ebay.ship_to_zip,
             items_per_partition=raw.ebay.items_per_partition,

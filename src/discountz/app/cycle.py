@@ -184,6 +184,7 @@ def _inbox(deps: CycleDeps, now: datetime) -> int:
             monotonic=deps.monotonic,
             topics=deps.topics,
             interests=deps.interests,
+            forum_topics=deps.params.forum_topics,
         )
     except TelegramError as exc:  # Telegram caído: el ciclo sigue sin comandos
         event(log, "inbox_unavailable", code=str(exc))
@@ -256,6 +257,7 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
         if deps.photos
         else None,
         channel_id=deps.settings.telegram_channel_id,
+        forum_topics=params.forum_topics,
     )
     status: CycleStatus = "partial" if any(r.failed for r in runs) else "ok"
     counters = db.RunCounters(
@@ -382,7 +384,7 @@ def _channel_runs(
 
 
 def _close_source(conn: psycopg.Connection, r: SourceRun, now: datetime) -> None:
-    """Contadores de la hora, breaker, cuarentena y salud de la fuente; avisa si cambió."""
+    """Contadores de la hora, breaker, cuarentena y salud de la fuente; avisa si cae o se cura."""
     stat, extra = r.counters.hour_stat(r.http.used)
     breaker = tick_quarantine(
         r.breaker, parse_errors=r.counters.parse_errors, canary_in_range=r.canary_ok
@@ -397,7 +399,8 @@ def _close_source(conn: psycopg.Connection, r: SourceRun, now: datetime) -> None
             row.canary_ok,
             db.max_consecutive_empty(conn, r.code),
         )
-        notify = health != row.notified_health
+        # De una avería a otra no hay nada nuevo que hacer: el resumen diario trae el detalle.
+        notify = (health == "healthy") != (row.notified_health == "healthy")
         db.save_health(conn, r.code, health, now, notified=notify)
         if notify:
             db.enqueue(

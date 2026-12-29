@@ -160,6 +160,12 @@ def test_daily_cards_come_from_the_toml(tmp_path: Path) -> None:
     assert load_params(path).daily_cards == 5
 
 
+def test_forum_topics_are_off_until_the_toml_says_so(tmp_path: Path) -> None:
+    assert load_params().forum_topics is False
+    path = _bad_toml(tmp_path, "forum_topics = false", "forum_topics = true")
+    assert load_params(path).forum_topics is True
+
+
 def test_unknown_category_fails(tmp_path: Path) -> None:
     path = _bad_toml(tmp_path, "[categories.ropa]", "[categories.juguetes]")
     with pytest.raises(ConfigError, match="categor"):

@@ -1,9 +1,9 @@
 """Entrega (spec §5.5): hasta 15 mensajes por ciclo, 1,1 s entre envíos, por prioridad.
 
-Cada mensaje va al tema de su categoría (spec del rastreo §5.1); si el tema no existe, sale en
-«General» y se avisa una vez al día para correr `/temas`. Las filas con `card` salen como foto
-(tarjeta PNG) con el texto como pie; la foto del producto solo se descarga de los hosts que la
-fuente declara (`image_hosts`).
+Con `forum_topics`, cada mensaje va al tema de su categoría (spec del rastreo §5.1); si el tema no
+existe, sale en «General» y se avisa una vez al día para correr `/temas`. Sin él, todo va al chat.
+Las filas con `card` salen como foto (tarjeta PNG) con el texto como pie; la foto del producto
+solo se descarga de los hosts que la fuente declara (`image_hosts`).
 
 Con `channel_id`, cada oferta (`alert` y `digest`) se copia además al canal general, sin tema y
 solo con los botones de enlace: los de callback solo los atiende el grupo. La copia es de mejor
@@ -218,9 +218,10 @@ def deliver(
     photos: PhotoFetcher | None = None,
     limit: int = MAX_PER_CYCLE,
     channel_id: int | None = None,
+    forum_topics: bool = False,
 ) -> DeliveryResult:
     rows = db.claim_outbox(conn, limit, now)
-    threads = db.topic_threads(conn)
+    threads = db.topic_threads(conn) if forum_topics else {}
     sent = 0
     missing_topic = False
     channel_ok = channel_id is not None

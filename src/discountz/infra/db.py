@@ -1193,17 +1193,18 @@ class WatchRow:
     reply_to_message_id: int | None
     consecutive_failures: int
     consecutive_not_found: int
+    auto: bool  # lo creó un lead, no David
 
 
 _WATCH_COLS = (
     "id, source, listing_id, pending_ref, requested_category, target_price_minor, target_set_at,"
-    " reply_to_message_id, consecutive_failures, consecutive_not_found"
+    " reply_to_message_id, consecutive_failures, consecutive_not_found, origin = 'auto'"
 )
 
 
 def _watch(row: tuple[Any, ...]) -> WatchRow:
     return WatchRow(
-        int(row[0]), row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9]
+        int(row[0]), row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10]
     )
 
 

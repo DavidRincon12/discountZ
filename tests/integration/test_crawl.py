@@ -804,13 +804,23 @@ def test_crawl_price_error_also_posts_line_in_category(db: psycopg.Connection) -
     seed_history(db, "123", 199_900, days=15)
     src = FakeCatalog({"C:/1/": [[obs("123", 39_900)]]}, offers={"123": offer("123", 39_900)})
     d, _ = deps(db, src, Clock())
-    run_crawl(d, T, minutes=60)
+    run_crawl(replace(d, params=replace(d.params, forum_topics=True)), T, minutes=60)
     rows = {r.topic: r for r in repo.claim_outbox(db, 10, T)}
     assert set(rows) == {"errores", "tecnologia"}
     assert rows["errores"].priority == 0
     assert rows["errores"].card is not None
     assert rows["tecnologia"].card is None
     assert "Errores de precio" in rows["tecnologia"].body_html
+
+
+def test_crawl_price_error_is_one_message_without_forum_topics(db: psycopg.Connection) -> None:
+    seed_history(db, "123", 199_900, days=15)
+    src = FakeCatalog({"C:/1/": [[obs("123", 39_900)]]}, offers={"123": offer("123", 39_900)})
+    d, _ = deps(db, src, Clock())
+    run_crawl(d, T, minutes=60)
+    (row,) = repo.claim_outbox(db, 10, T)
+    assert row.priority == 0
+    assert row.card is not None
 
 
 def test_crawl_alert_past_the_daily_cap_waits_for_the_digest(db: psycopg.Connection) -> None:

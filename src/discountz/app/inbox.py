@@ -56,6 +56,10 @@ TOPICS_FAILED = (
     "No pude crear los temas. Revisa que el grupo tenga los temas activados y que el bot sea"
     " administrador con permiso para gestionar temas; luego escribe /temas otra vez."
 )
+TOPICS_OFF = (
+    "Los temas están apagados: todo llega a este chat. Para usarlos, cambia"
+    " <code>[telegram] forum_topics</code> en config/discountz.toml."
+)
 _URL_REASONS = {
     "userinfo": "lleva usuario o contraseña",
     "host_not_allowed": "tienda no admitida",
@@ -83,6 +87,7 @@ def process_inbox(
     now: datetime,
     max_seconds: int = 20,
     *,
+    forum_topics: bool,
     sources: Mapping[str, Source] | None = None,
     monotonic: Callable[[], float] = time.monotonic,
     topics: Topics | None = None,
@@ -106,7 +111,7 @@ def process_inbox(
             if not _is_owner(upd, owner_id, chat_id):
                 continue
             if _is_topics(upd):
-                _topics(conn, tg, upd, chat_id, now)
+                _topics(conn, tg, upd, chat_id, now, forum_topics=forum_topics)
             else:
                 _apply(conn, tg, upd, now, ctx)
             processed += 1
@@ -129,14 +134,20 @@ def _is_topics(upd: Update) -> bool:
 
 
 def _topics(
-    conn: psycopg.Connection, tg: TelegramApi, upd: Update, chat_id: int, now: datetime
+    conn: psycopg.Connection,
+    tg: TelegramApi,
+    upd: Update,
+    chat_id: int,
+    now: datetime,
+    *,
+    forum_topics: bool,
 ) -> None:
     """`/temas`: crea en el momento los temas que falten (HTTP fuera de toda transacción)."""
     with conn.transaction():
         if not db.advance_offset(conn, upd.update_id):
             return
     try:
-        text = _create_topics(conn, tg, chat_id)
+        text = _create_topics(conn, tg, chat_id) if forum_topics else TOPICS_OFF
     except TelegramError as exc:
         log.error("topics_failed error=%s", type(exc).__name__)
         text = TOPICS_FAILED

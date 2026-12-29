@@ -87,6 +87,7 @@ def run(
     photos: object = None,
     channel_id: int | None = None,
     now: datetime = T,
+    forum_topics: bool = False,
 ) -> FakeHttp:
     http = FakeHttp(routes)
     tg = TelegramClient(SecretStr(TOKEN), http)
@@ -100,6 +101,7 @@ def run(
         deadline=1e9,
         photos=photos,  # type: ignore[arg-type]
         channel_id=channel_id,
+        forum_topics=forum_topics,
     )
     return http
 
@@ -113,7 +115,7 @@ def test_deliver_card_row_sends_photo_to_topic(db: psycopg.Connection) -> None:
         seen.append((source, url))
         return jpeg()
 
-    http = run(db, {f"{API}/sendPhoto": ok(5)}, photos)
+    http = run(db, {f"{API}/sendPhoto": ok(5)}, photos, forum_topics=True)
     assert seen == [("exito", IMG)]
     data, files = http.uploads[0]
     assert data is not None and files is not None
@@ -128,15 +130,28 @@ def test_deliver_card_row_sends_photo_to_topic(db: psycopg.Connection) -> None:
 def test_deliver_text_row_goes_to_topic_thread(db: psycopg.Connection) -> None:
     repo.save_topic(db, "hogar", "🛋️ Hogar y muebles", 22)
     enqueue(db, "alert:1", topic="hogar")
-    http = run(db, {f"{API}/sendMessage": ok()})
+    http = run(db, {f"{API}/sendMessage": ok()}, forum_topics=True)
     assert http.calls[0][2]["message_thread_id"] == 22  # type: ignore[index]
+
+
+def test_deliver_without_forum_topics_sends_everything_to_one_chat(db: psycopg.Connection) -> None:
+    """Con los Temas del grupo apagados, el aviso «usa /temas» salía cada día sin motivo."""
+    repo.save_topic(db, "hogar", "🛋️ Hogar y muebles", 22)  # quedó de cuando había temas
+    enqueue(db, "alert:1", topic="hogar")
+    enqueue(db, "alert:2", topic="moda")  # sin hilo guardado
+    http = run(db, {f"{API}/sendMessage": ok()})
+    assert [c[2].get("message_thread_id") for c in http.calls] == [None, None]  # type: ignore[union-attr]
+    assert repo.topic_threads(db) == {"hogar": 22}
+    assert db.execute(
+        "SELECT count(*) FROM discountz.outbox WHERE purpose = 'system'"
+    ).fetchone() == (0,)
 
 
 def test_deliver_falls_back_to_general_when_topic_missing(db: psycopg.Connection) -> None:
     repo.save_topic(db, "hogar", "🛋️ Hogar y muebles", 22)
     enqueue(db, "alert:1", topic="hogar")
     enqueue(db, "alert:2", topic="moda")  # sin hilo guardado
-    http = run(db, {f"{API}/sendMessage": [thread_not_found(), ok(2), ok(3)]})
+    http = run(db, {f"{API}/sendMessage": [thread_not_found(), ok(2), ok(3)]}, forum_topics=True)
     threads = [c[2].get("message_thread_id") for c in http.calls]  # type: ignore[union-attr]
     assert threads == [22, None, None]
     notices = db.execute(
@@ -252,7 +267,7 @@ def test_deliver_without_any_topic_sends_to_general_without_notice(
     db: psycopg.Connection,
 ) -> None:
     enqueue(db, "alert:1", topic="hogar")  # el grupo aún no tiene temas (/temas sin correr)
-    http = run(db, {f"{API}/sendMessage": ok()})
+    http = run(db, {f"{API}/sendMessage": ok()}, forum_topics=True)
     assert [c[2].get("message_thread_id") for c in http.calls] == [None]  # type: ignore[union-attr]
     assert db.execute(
         "SELECT count(*) FROM discountz.outbox WHERE purpose = 'system'"
@@ -264,7 +279,7 @@ def test_thread_not_found_forgets_topic_so_temas_recreates_it(db: psycopg.Connec
     repo.save_topic(db, "moda", "👟 Moda y calzado", 33)
     enqueue(db, "alert:1", topic="hogar")
     enqueue(db, "alert:2", topic="hogar")
-    http = run(db, {f"{API}/sendMessage": [thread_not_found(), ok(2), ok(3)]})
+    http = run(db, {f"{API}/sendMessage": [thread_not_found(), ok(2), ok(3)]}, forum_topics=True)
     threads = [c[2].get("message_thread_id") for c in http.calls]  # type: ignore[union-attr]
     assert threads == [22, None, None]  # la segunda ya no insiste en el hilo borrado
     assert repo.topic_threads(db) == {"moda": 33}
@@ -295,7 +310,7 @@ def test_deliver_mirrors_card_to_channel_without_topic_or_callbacks(
         topic="tecnologia",
         card=CARD,
     )
-    http = run(db, {f"{API}/sendPhoto": [ok(5), ok(6)]}, channel_id=CHANNEL)
+    http = run(db, {f"{API}/sendPhoto": [ok(5), ok(6)]}, channel_id=CHANNEL, forum_topics=True)
     (group, _), (channel, files) = http.uploads
     assert group is not None and group["chat_id"] == "-100"
     assert channel is not None and files is not None
