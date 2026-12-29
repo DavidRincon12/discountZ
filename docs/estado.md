@@ -1,7 +1,8 @@
 # Estado de discountZ
 
 ## Estado actual
-- v1 en producción desde el 2026-10-14 (Supabase, `DISCOUNTZ_ACTIVO=true`); cron-job.org dispara el ciclo cada ~2 min y el rastreo cada hora. El 2026-12-29: BD en 368 MB y rastreo al 30 % de su ritmo por el presupuesto de egress (ADR 0022, ciclo del 28 al 28); con el rastreo ligero (ADR 0024) debe volver al 100 %.
+- **Telegram bloqueó el bot el 2026-12-28 a las 23:32 (Bogotá) por reportes de usuarios; la apelación quedó registrada a las 23:46.** El ciclo y el rastreo siguen; no llega nada al grupo ni al canal.
+- v1 en producción desde el 2026-10-14 (Supabase, `DISCOUNTZ_ACTIVO=true`); cron-job.org dispara el ciclo cada ~2 min y el rastreo cada hora. El 2026-12-29: BD en 353 MB y rastreo al 30 % de su ritmo por el presupuesto de egress (ADR 0022, ciclo del 28 al 28); con el rastreo ligero (ADR 0024, PR #65) debe volver al 100 %.
 - Rastreo de catálogo (ADR 0004): Éxito, Panamericana, Jumbo y Pepe Ganga (VTEX), Alkosto (ADR 0009), Homecenter (ADR 0016), eBay (ADR 0008, `MODEL_LOW`) y Mercado Libre (ADR 0018, sin responder a Actions desde finales de noviembre: 429 y 403). Falabella apagada (bloquea a Actions, ADR 0017); Carulla y Olímpica, apagadas y sin catálogo.
 - Canales de Telegram (ADR 0005: DescuentosTech, DescuentosHome, Clubgratis, cajitatech, OFERTU), Amazon de Slickdeals (ADR 0006), 9to5Toys (ADR 0014) y Woot (ADR 0015). DealNews apagado (406 desde Actions). Best Buy y Walmart fuera; Amazon da CAPTCHA.
 - Filtro (ADR 0023): regla de mérito para lo que llega de canales y feeds, y en el rastreo menos errores de precio falsos y eBay solo con un interés. Antes ~235 tarjetas al día; al repetir publicaciones reales, ~82 más lo que sumen las fuentes revividas.
@@ -9,12 +10,13 @@
 - Dos chats: el grupo (todo, sin Temas: `[telegram] forum_topics = false`) y el canal general (`TELEGRAM_CHANNEL_ID`, solo ofertas y resúmenes de ofertas).
 
 ## Último cambio
-- Rama `claude/project-thread-itgz6z` ([spec](superpowers/specs/2026-12-29-rastreo-ligero-design.md), [plan](superpowers/plans/2026-12-29-rastreo-ligero.md)): rastreo ligero. La base devuelve solo los productos que piden trabajo y se guarda solo lo que puede ir en tarjeta: eBay había llenado su tope de 150.000 y pasó una semana sin aceptar una publicación nueva. El feed de Slickdeals se lee todo el día (gastaba sus 60 lecturas de 3 a 7 a. m.) y un feed caído ahora cuenta como falla. Sin migración.
-- Antes, el PR #64 ([spec](superpowers/specs/2026-12-28-menos-basura-design.md)): regla de mérito y tres fuentes revividas (DescuentosTech, Homecenter y Éxito).
+- Rama `claude/project-thread-itgz6z` ([spec](superpowers/specs/2026-12-29-bot-bloqueado-design.md), [plan](superpowers/plans/2026-12-29-bot-bloqueado.md)): el bot sin acceso al grupo. Cada mensaje se perdía a los 10 minutos con el ciclo en verde; ahora la cola espera y el ciclo sale en rojo una vez al día. `setup-bot` dice si el bot volvió, y los comandos funcionan aunque cambie la numeración de los mensajes. Sin migración.
+- Antes, el PR #65 ([spec](superpowers/specs/2026-12-29-rastreo-ligero-design.md)): rastreo ligero, Slickdeals leído todo el día y un feed caído cuenta como falla. Y el PR #64 ([spec](superpowers/specs/2026-12-28-menos-basura-design.md)): regla de mérito y tres fuentes revividas (DescuentosTech, Homecenter y Éxito).
 
 ## Siguiente paso
-- Al fusionar, mirar dos mantenimientos: `egress_mb=` y `crawl_pace_bp` (debe llegar a 10.000), y compararlos a la semana con la página de uso de Supabase (los 170 bytes por fila del estimador pueden quedar cortos, ADR 0024). El catálogo de eBay baja solo a medida que se releen sus categorías.
-- Del PR #64, mirar una semana: tarjetas por día (`offer_log`), `channel_filtered` en *Actions → cycle*, y que Éxito, Homecenter y DescuentosTech publiquen. Si salen menos de 60 o más de 150 al día, ajustar `[merit]` en `config/topics.toml`.
+- Mirar si Telegram aceptó la apelación: `sent=` mayor que 0 en los logs de *Actions → cycle* dice que el bot volvió, y la cola sale sola. *Actions → setup-bot* también lo dice, pero en rojo manda un correo y desde la rama de un PR le deja la cruz. Si la rechazan, David decide por dónde salen las ofertas.
+- Del PR #65, mirar dos mantenimientos: `egress_mb=` y `crawl_pace_bp` (debe llegar a 10.000), y compararlos a la semana con la página de uso de Supabase (los 170 bytes por fila del estimador pueden quedar cortos, ADR 0024). El catálogo de eBay baja solo a medida que se releen sus categorías.
+- Del PR #64, mirar una semana: tarjetas por día (`offer_log`, que cuenta también lo que no alcanzó a salir), `channel_filtered` en *Actions → cycle*, y que Éxito y Homecenter publiquen (DescuentosTech volvió el 2026-12-29: 20 publicaciones leídas, 3 en la cola). Si salen menos de 60 o más de 150 al día, ajustar `[merit]` en `config/topics.toml`.
 - Woot: `bad_key` desde el 2026-11-20. David renueva el secreto `WOOT_API_KEY` o escribe `/fuente off woot`.
 - Ideas sin hacer: botón 👎 que silencia marca o categoría; leer 200 publicaciones por categoría de eBay en vez de 75 (misma cuota). G10 en `/buscar`: `check_batch` (`domain/guards.py`) no se llama.
 
@@ -22,7 +24,7 @@
 - Python 3.13 síncrono en GitHub Actions, Supabase y Telegram por getUpdates (ADR 0001); histórico por segmentos (0002); disparo externo y modo caliente (0003); rastreo completo (0004); canales y feeds «sin verificar» (0005-0007); eBay por la Browse API (0008); Alkosto por Algolia (0009); sin carril por descuento en VTEX (0010); enlace sin referido vía `joylink.io` (0011); tope diario y resumen de la noche (0012); perfil de temas e intereses (0013); 9to5Toys (0014); Woot (0015); Homecenter (0016); Falabella solo lo de la tienda (0017); Mercado Libre por su catálogo sembrado con EAN (0018, 0019); egress medido, BD autorregulada y presupuesto mensual (0020-0022); regla de mérito con motivo (0023); traer solo lo que pide trabajo y guardar solo lo que puede salir (0024).
 - Sin costo puesto ni TRM. Descuento solo contra precios observados (nunca `ListPrice` ni `original_price`); la alerta exige «antes» estable 24 h y 2 lecturas, confirmación en la ficha y que otra tienda no haya alertado el mismo EAN en 6 h.
 - «Equilibrado» (David, 2026-12-28): ~105 ofertas al día. Una marca desconocida, también en tecnología, solo sale si toca un interés.
-- No se sortea ningún CAPTCHA ni detección de bots. eBay, Slickdeals y Mercado Libre siguen pese al riesgo de sus términos: decisiones de David.
+- No se sortea ningún CAPTCHA ni detección de bots. eBay, Slickdeals y Mercado Libre siguen pese al riesgo de sus términos, y los canales de Telegram siguen iguales: decisiones de David.
 
 ## Pendientes y gotchas
 - Supabase: `statement_timeout = '15s'` en `discountz_app` y 250 IOPS en Nano; ninguna consulta del rastreo puede leer el catálogo entero. Escalones de la BD (ADR 0021): 300 MB aviso, 400 MB poda y catálogo no visto a los 14 d, 480 MB pausa de búsquedas, rastreo de las tiendas grandes y semillas. Mercado Libre con 12 mil seguidos puede pasar el límite en la relectura y el conteo: `db_reconnect source=mercadolibre error=QueryCanceled` fuera de las semillas pide un índice propio.

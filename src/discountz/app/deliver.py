@@ -18,7 +18,7 @@ from __future__ import annotations
 import html
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
@@ -206,6 +206,15 @@ def card_data(card: Mapping[str, Any]) -> CardData:
     )
 
 
+def _no_access(tg: TelegramClient, chat_id: int) -> bool:
+    """¿Rechaza el grupo al bot, y no solo a ese mensaje? «Escribiendo…» lo prueba sin publicar."""
+    try:
+        tg.send_typing(chat_id)
+    except TelegramError as exc:  # la red o el límite de tasa no dicen nada del acceso
+        return isinstance(exc, TelegramBadRequest | TelegramForbidden)
+    return False
+
+
 def deliver(
     conn: psycopg.Connection,
     tg: TelegramClient,
@@ -243,6 +252,12 @@ def deliver(
             event(log, "channel_off", logging.ERROR, error=type(exc).__name__)
         except TelegramError as exc:
             event(log, "channel_failed", ref=f"O{row.id}", code=str(exc))
+
+    def hold_queue(left: Sequence[db.OutboxRow], code: str) -> DeliveryResult:
+        """El bot no puede escribir en el grupo: la cola lo espera sin sumar intentos."""
+        db.release_outbox(conn, [r.id for r in left])
+        event(log, "telegram_forbidden", logging.ERROR, code=code)
+        return DeliveryResult(sent, forbidden=True)
 
     for i, row in enumerate(rows):
         if i:
@@ -324,14 +339,13 @@ def deliver(
             try:
                 message_id = send(*mirrored, thread=thread)
             except TelegramError as exc:
+                if _no_access(tg, chat_id):
+                    return hold_queue(rows[i:], "no_access")
                 db.mark_retry(conn, row.id, str(exc))
                 continue
             event(log, "render_bug", ref=f"O{row.id}", level=logging.WARNING)
-        except TelegramForbidden:
-            db.mark_failed(conn, row.id, "forbidden")
-            db.release_outbox(conn, [r.id for r in rows[i + 1 :]])
-            event(log, "telegram_forbidden", logging.ERROR)
-            return DeliveryResult(sent, forbidden=True)
+        except TelegramForbidden as exc:
+            return hold_queue(rows[i:], str(exc))
         except TelegramError as exc:
             db.mark_retry(conn, row.id, str(exc))
             continue

@@ -214,6 +214,34 @@ def test_create_forum_topic_returns_thread_id() -> None:
     assert http.calls[0][2] == {"chat_id": -100, "name": "📱 Tecnología"}
 
 
+@pytest.mark.parametrize(
+    ("status", "description", "code"),
+    [
+        (403, "Forbidden: bot was kicked from the supergroup chat", "forbidden"),
+        (401, "Unauthorized", "unauthorized"),
+    ],
+)
+def test_lost_access_maps_to_forbidden_with_its_code(
+    status: int, description: str, code: str
+) -> None:
+    """No es un mensaje mal armado: el bot no puede escribir en ese chat."""
+    body = {"ok": False, "error_code": status, "description": description}
+    tg, _ = client({f"{API}/sendMessage": resp(body, status)})
+    with pytest.raises(TelegramForbidden) as info:
+        tg.send_message(-100, "x", None, silent=False)
+    assert str(info.value) == code
+
+
+def test_error_detail_names_the_method_and_stays_out_of_the_text() -> None:
+    body = {"ok": False, "error_code": 400, "description": "Bad Request: BOT_FROZEN"}
+    tg, http = client({f"{API}/sendChatAction": resp(body, 400)})
+    with pytest.raises(TelegramBadRequest) as info:
+        tg.send_typing(-100)
+    assert http.calls[0][2] == {"chat_id": -100, "action": "typing"}
+    assert str(info.value) == "bad_request"  # lo único que llega al log y a la BD
+    assert info.value.detail == "sendChatAction: Bad Request: BOT_FROZEN"
+
+
 def test_thread_not_found_error() -> None:
     body = {"ok": False, "error_code": 400, "description": "Bad Request: message thread not found"}
     tg, _ = client({f"{API}/sendMessage": resp(body, 400)})

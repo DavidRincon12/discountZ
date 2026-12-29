@@ -104,6 +104,8 @@ class CredentialUnavailable(SourceError):
 class TelegramError(DiscountzError):
     """Error al hablar con la API de Telegram. `str(exc)` es un código, nunca la descripción."""
 
+    detail = ""  # método y descripción de Telegram: solo los imprime `setup-bot`, nunca el log
+
 
 class TelegramRetryAfter(TelegramError):
     """429: Telegram pide esperar `retry_after` segundos."""
@@ -122,7 +124,7 @@ class TelegramThreadNotFound(TelegramBadRequest):
 
 
 class TelegramForbidden(TelegramError):
-    """403: David bloqueó el bot."""
+    """403 (bot expulsado) o 401 (token sin validez): es de todo el chat, no de un mensaje."""
 
 
 class TelegramConflict(TelegramError):

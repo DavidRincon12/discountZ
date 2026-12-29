@@ -584,14 +584,6 @@ def defer_outbox(conn: psycopg.Connection, outbox_id: int, not_before: datetime)
     )
 
 
-def mark_failed(conn: psycopg.Connection, outbox_id: int, error_code: str) -> None:
-    conn.execute(
-        """UPDATE discountz.outbox SET status = 'failed', last_error_code = %s,
-                  sending_since = NULL WHERE id = %s""",
-        (error_code[:60], outbox_id),
-    )
-
-
 def recover_outbox(conn: psycopg.Connection, now: datetime) -> int:
     """Lo que lleva más de 10 min en `sending` vuelve a `pending` con un intento más."""
     cur = conn.execute(
@@ -916,6 +908,11 @@ def advance_offset(conn: psycopg.Connection, update_id: int) -> bool:
         (update_id, update_id),
     )
     return cur.rowcount == 1
+
+
+def restart_offset(conn: psycopg.Connection, update_id: int) -> None:
+    """Sigue una numeración nueva, aunque sea menor (ver `app/inbox.py`)."""
+    conn.execute("UPDATE discountz.bot_state SET telegram_offset = %s WHERE id = 1", (update_id,))
 
 
 def set_watch_reply_to(conn: psycopg.Connection, watch_id: int, message_id: int) -> None:
@@ -1489,6 +1486,12 @@ def recent_run_statuses(conn: psycopg.Connection, n: int) -> list[str]:
         "SELECT status FROM discountz.run ORDER BY started_at DESC, id DESC LIMIT %s", (n,)
     ).fetchall()
     return [str(r[0]) for r in rows]
+
+
+def run_error_since(conn: psycopg.Connection, error_code: str, since: datetime) -> bool:
+    """¿Algún ciclo desde `since` terminó con ese código?"""
+    query = "SELECT 1 FROM discountz.run WHERE started_at >= %s AND error_code = %s LIMIT 1"
+    return conn.execute(query, (since, error_code)).fetchone() is not None
 
 
 # ───────────── Mantenimiento (spec §2.4)

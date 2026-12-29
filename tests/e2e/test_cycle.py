@@ -254,6 +254,29 @@ def test_price_error_simulation_mismatch_no_alert(conn: psycopg.Connection) -> N
     assert sent(tg) == []
 
 
+def test_lost_access_turns_the_cycle_red_once_a_day(conn: psycopg.Connection) -> None:
+    """El 2026-12-28 Telegram bloqueó el bot y los ciclos siguieron en verde. Rojo en todos serían
+    720 correos de GitHub al día."""
+    repo.enqueue(
+        conn, "system", "hola", priority=2, dedup_key="aviso:1", now=T, ttl=timedelta(days=3)
+    )
+    refused = {"ok": False, "error_code": 400, "description": "Bad Request: PEER_ID_INVALID"}
+    tg = telegram()
+    gone = FakeHttp(
+        {
+            **tg.routes,
+            f"{TG}/sendMessage": jresp(refused, 400),
+            f"{TG}/sendChatAction": jresp(refused, 400),
+        }
+    )
+    moments = (T, T + timedelta(minutes=2), T + timedelta(days=1))
+    assert [run_cycle(deps(conn, {}, gone), now).exit_code for now in moments] == [1, 0, 1]
+    codes = conn.execute("SELECT error_code FROM discountz.run ORDER BY id").fetchall()
+    assert codes == [("telegram_forbidden",)] * 3
+    assert run_cycle(deps(conn, {}, tg), T + timedelta(days=1, minutes=2)).exit_code == 0
+    assert "hola" in sent(tg)  # junto al resumen del día siguiente
+
+
 class Die(BaseException):
     """El job muere (timeout de Actions): no lo atrapa ningún `except Exception`."""
 

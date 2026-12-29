@@ -38,6 +38,9 @@ log = logging.getLogger(__name__)
 REPLY_PRIORITY = 1
 REPLY_TTL = timedelta(hours=24)
 RAMP = timedelta(days=7)
+# Telegram puede cambiar la numeración tras una semana sin mensajes, y otro bot trae la suya. Si el
+# offset pedido pasa del último id por más de 10, contesta desde el principio de la cola.
+RESTART_GAP = 10
 _MUTE_CB = re.compile(r"^mute:L(\d{1,12}):(\d{1,2})$")
 _UNF_CB = re.compile(r"^unf:p(\d{1,9})$")
 _FOL_CB = re.compile(r"^fol:L(\d{1,12})$")
@@ -106,6 +109,11 @@ def process_inbox(
         updates = tg.get_updates(offset, timeout_s=0)
         if not updates:
             break
+        if updates[0].update_id < offset - RESTART_GAP:
+            offset = updates[0].update_id
+            with conn.transaction():
+                db.restart_offset(conn, offset - 1)
+            log.warning("offset_restarted")
         for upd in updates:
             offset = max(offset, upd.update_id + 1)
             if not _is_owner(upd, owner_id, chat_id):

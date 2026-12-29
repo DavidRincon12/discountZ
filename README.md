@@ -148,7 +148,7 @@ Al canal solo van las ofertas (no los avisos del sistema ni las respuestas a com
 
 ### 13. Menú de comandos del bot
 
-*Actions → setup-bot → Run workflow*. Al escribir `/` en el grupo, Telegram muestra la lista de comandos con su sintaxis (sin `/temas`). Se corre una vez, y otra si cambian los comandos.
+*Actions → setup-bot → Run workflow*. Al escribir `/` en el grupo, Telegram muestra la lista de comandos con su sintaxis (sin `/temas`). Se corre una vez, y otra si cambian los comandos. También comprueba que el bot pueda escribir en el grupo: si no puede, sale en rojo con la respuesta de Telegram.
 
 ### 14. Alkosto
 
@@ -248,6 +248,7 @@ El grupo tampoco recibe ya los «Siguiendo p…» de los seguimientos automátic
 ### Si algo falla
 
 - Sin resumen diario de las 08:00: revisa *Actions → cycle* (workflows desactivados, secreto caducado o Supabase pausado).
+- *Actions → cycle* en rojo con `telegram_forbidden`: el bot no puede escribir en el grupo. Sale en rojo una vez al día mientras dure, y cada oferta espera en la cola hasta 12 horas. *Actions → setup-bot* dice qué pasa: en verde, ya volvió; con `forbidden`, vuelve a agregarlo al grupo como administrador; con `unauthorized`, actualiza el secreto `TELEGRAM_BOT_TOKEN`; con `PEER_ID_INVALID`, busca en Telegram el chat verificado «Abuse Notifications», que avisa de los bloqueos y dice cómo apelar.
 - Con los temas encendidos, una alerta llegó a *General* con el aviso «falta su tema»: escribe `/temas` en el grupo.
 - Una tienda dejó de vigilarse: `canary status=stale` en los logs de *cycle* dice que el producto de prueba de `config/canaries.toml` se agotó. La tienda sigue funcionando; cambia el producto por uno que siempre haya.
 - Un canal o un feed aparece como roto en `/estado`: cambió el HTML de `t.me/s` o el RSS de DealNews o Slickdeals, y su circuit breaker lo pausa solo; las demás fuentes siguen.
