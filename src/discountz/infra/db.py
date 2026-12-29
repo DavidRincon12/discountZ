@@ -15,7 +15,7 @@ import psycopg
 from psycopg import errors, sql
 from psycopg.types.json import Jsonb
 
-from discountz.domain.catalog import CatalogState
+from discountz.domain.catalog import MIN_READS, STABLE_FOR, CatalogState
 from discountz.domain.evaluate import AlertRecord, ListingState
 from discountz.domain.health import BreakerState, HourStat
 from discountz.domain.merit import Brand
@@ -1870,6 +1870,36 @@ def load_catalog_states(
         binary=True,  # la consulta que más egress da: en binario cada fila pesa ~40 % menos
     ).fetchall()
     return {r[0]: CatalogState(*r[1:]) for r in rows}
+
+
+def load_catalog_page(
+    conn: psycopg.Connection, source: str, seen: Sequence[tuple[str, int]], now: datetime
+) -> dict[str, CatalogState | None]:
+    """De una página leída, `(id, precio)`, solo lo que pide trabajo (ADR 0024).
+
+    `None` es un producto nuevo; el que falta está guardado y quieto: `observe` no le cambiaría
+    nada que se use. Los demás cambiaron de precio, están por fijar su «antes», se comparan con su
+    modelo o hace un día que no se marcan como vistos.
+    """
+    rows = conn.execute(
+        f"""SELECT ext, {_CAT_COLS}
+              FROM unnest(%s::text[], %s::bigint[]) AS p (ext, price)
+              LEFT JOIN discountz.catalog_item c ON c.source = %s AND c.external_id = p.ext
+             WHERE c.id IS NULL OR price_minor <> price OR model_key IS NOT NULL
+                OR reads_at_price < %s
+                OR (usual_minor IS DISTINCT FROM price_minor AND stable_since <= %s)
+                OR last_seen_at <= %s""",
+        (
+            [ext for ext, _ in seen],
+            [price for _, price in seen],
+            source,
+            MIN_READS,
+            now - STABLE_FOR,
+            now - CATALOG_SEEN_STEP,
+        ),
+        binary=True,
+    ).fetchall()
+    return {r[0]: None if r[1] is None else CatalogState(*r[1:]) for r in rows}
 
 
 def save_catalog_page(

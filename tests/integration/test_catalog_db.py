@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 import psycopg
 import pytest
 
-from discountz.domain.catalog import CatalogState
+from discountz.config import load_params
+from discountz.domain.catalog import MIN_READS, CatalogObservation, CatalogState, observe
+from discountz.domain.model import SellerClass
+from discountz.domain.money import Currency, Money
 from discountz.infra import db as repo
 from discountz.infra.db import CatalogRow, CrawlCursor, SeedMark
+from tests.profiles import spec_profile
 
 pytestmark = pytest.mark.integration
 T = datetime(2026, 10, 16, 12, tzinfo=UTC)
@@ -76,6 +82,59 @@ def test_save_page_moves_last_seen_at_most_once_a_day(db: psycopg.Connection) ->
     later = T + timedelta(hours=25)
     repo.save_catalog_page(db, "exito", [row("1", 99_900, reads=3)], later)
     assert seen() == later
+
+
+def test_page_brings_only_what_the_rule_would_move(db: psycopg.Connection) -> None:
+    """La consulta filtra y no decide: `observe` dice qué movería esta lectura, y solo eso vuelve,
+    más lo que tiene modelo y lo que toca marcar como visto hoy (ADR 0024)."""
+    topic, glob = spec_profile().params["tecnologia"], load_params().glob
+    batches: dict[datetime, list[CatalogRow]] = {}
+    seen: list[tuple[str, int]] = []
+    expected: set[str] = set()
+    combos = product(
+        (99_900, 89_900),  # precio leído: igual o distinto del guardado
+        (None, 99_900, 120_000),  # «antes»: ninguno, ya es este precio, otro
+        (1, 2, 5),  # lecturas a este precio
+        (23, 24),  # horas a este precio
+        (23, 24),  # horas desde la última marca de visto
+        (None, "123456"),  # modelo
+    )
+    for i, (price, usual, reads, stable_h, seen_h, model) in enumerate(combos):
+        ext, first = str(1000 + i), T - timedelta(days=9)
+        stable_since = T - timedelta(hours=stable_h)
+        before = CatalogState(99_900, usual, usual, first, stable_since, reads, None, None, None)
+        o = CatalogObservation(
+            ext, Money(price, Currency.COP), "/", None, SellerClass.FIRST_PARTY, model
+        )
+        after, candidate, _ = observe(before, o, T, topic, glob)
+        same = replace(after, reads_at_price=reads, min_seen_at=None) == before
+        moves = candidate is not None or not same or reads < MIN_READS
+        if moves or model is not None or seen_h == 24:
+            expected.add(ext)
+        item = CatalogRow(ext, None, "tecnologia", "COP", before, model)
+        batches.setdefault(T - timedelta(hours=seen_h), []).append(item)
+        seen.append((ext, price))
+    for at, items in batches.items():
+        repo.save_catalog_page(db, "exito", items, at)
+    page = repo.load_catalog_page(db, "exito", seen, T)
+    assert set(page) == expected
+    assert page == repo.load_catalog_states(db, "exito", sorted(expected))
+    assert 0 < len(expected) < len(seen)
+
+
+def test_page_marks_new_products_with_none(db: psycopg.Connection) -> None:
+    """El mismo id guardado en otra tienda también es nuevo aquí."""
+    repo.save_catalog_page(db, "carulla", [row("1", 99_900)], T)
+    assert repo.load_catalog_page(db, "exito", [("1", 99_900)], T) == {"1": None}
+    assert repo.load_catalog_page(db, "exito", [], T) == {}
+
+
+def test_page_with_a_product_twice_brings_it_if_either_price_moved(db: psycopg.Connection) -> None:
+    quiet = row("1", 99_900, reads=MIN_READS)
+    repo.save_catalog_page(db, "exito", [quiet], T)
+    assert repo.load_catalog_page(db, "exito", [("1", 99_900)], T) == {}
+    page = repo.load_catalog_page(db, "exito", [("1", 99_900), ("1", 89_900)], T)
+    assert page == {"1": quiet.state}
 
 
 def test_hot_ids_ordered_by_recent_change(db: psycopg.Connection) -> None:
