@@ -240,3 +240,12 @@ def test_every_source_with_cards_has_a_name_and_a_color() -> None:
 def test_new_vtex_stores_have_their_own_colors() -> None:
     assert STORE_COLORS["jumbo"] == "#00A650"
     assert STORE_COLORS["pepeganga"] == "#F97316"
+
+
+def test_png_with_a_broken_checksum_is_not_a_photo() -> None:
+    """Pillow lanza `SyntaxError`, no `OSError`: antes tumbaba el ciclo entero."""
+    buf = io.BytesIO()
+    Image.new("RGB", (30, 30)).save(buf, "PNG")
+    raw = bytearray(buf.getvalue())
+    raw[raw.index(b"IDAT") + 6] ^= 0xFF
+    assert validate_photo(bytes(raw)) is None

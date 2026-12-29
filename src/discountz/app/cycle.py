@@ -21,6 +21,7 @@ from discountz.app.collect import SYSTEM_TTL, Collector, SourceRun
 from discountz.app.compose import compose_alerts
 from discountz.app.confirm import confirm_candidates
 from discountz.app.deliver import deliver, make_photo_fetcher
+from discountz.app.discord import deliver_discord
 from discountz.app.held import digest_due, send_digest
 from discountz.app.inbox import process_inbox
 from discountz.app.interests import active_interests
@@ -46,6 +47,7 @@ from discountz.domain.errors import TelegramError
 from discountz.domain.health import BreakerState, classify_health, effective_state, tick_quarantine
 from discountz.domain.scheduling import PlanInput, Task, plan_run
 from discountz.infra import db
+from discountz.infra.discord import DiscordWebhook
 from discountz.infra.healthchecks import Healthchecks
 from discountz.infra.http import HttpClient, PacedClient
 from discountz.infra.log import event
@@ -88,6 +90,7 @@ class CycleDeps:
     credentials: CredentialStore = field(default_factory=NoCredentials)
     # Transporte sin redirecciones para las fotos de las tarjetas y el enlace real de los canales.
     photos: HttpClient | None = None
+    discord: DiscordWebhook | None = None
     topics: Topics = field(default_factory=load_topics)  # tema de las ofertas de canales
     interests: InterestsConfig = field(default_factory=load_interests)
 
@@ -245,6 +248,9 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
     runs += channel_runs
     _daily(conn, now, params)
     updates += _inbox(deps, now)
+    photos = (
+        make_photo_fetcher(deps.photos, deps.sources, sleep=deps.sleep) if deps.photos else None
+    )
     delivery = deliver(
         conn,
         deps.telegram,
@@ -253,12 +259,20 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
         sleep=deps.sleep,
         monotonic=deps.monotonic,
         deadline=deadline + 120,  # la entrega puede usar el margen hasta el plazo duro
-        photos=make_photo_fetcher(deps.photos, deps.sources, sleep=deps.sleep)
-        if deps.photos
-        else None,
+        photos=photos,
         channel_id=deps.settings.telegram_channel_id,
         forum_topics=params.forum_topics,
     )
+    if deps.discord:  # después de Telegram, para no demorar las respuestas a comandos
+        deliver_discord(
+            conn,
+            deps.discord,
+            now,
+            sleep=deps.sleep,
+            monotonic=deps.monotonic,
+            deadline=deadline + 120,
+            photos=photos,
+        )
     status: CycleStatus = "partial" if any(r.failed for r in runs) else "ok"
     error_code = "telegram_forbidden" if delivery.forbidden else None
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)

@@ -3,7 +3,7 @@
 ## Contexto
 Monitor **personal** de ofertas para David (Colombia). Rastrea tiendas colombianas (COP) y de EE. UU. que envían a casillero (USD), filtra descuentos inflados con un histórico propio y avisa por Telegram. Escala: decenas a pocos cientos de productos, un solo usuario, costo $0. Diseño completo: `docs/superpowers/specs/2026-10-13-discountz-v1-design.md`; decisiones en `docs/decisions/`.
 
-Sistemas externos: GitHub Actions (cómputo), cron-job.org (disparo cada 5 min), Supabase Postgres (estado), Telegram Bot API (alertas y comandos), tiendas (VTEX ×6, Algolia de Alkosto, el JSON de las categorías de Homecenter y de Falabella, Amazon US, Newegg, Walmart, Best Buy, eBay por la Browse API, el catálogo de Mercado Libre por su API), el RSS de Slickdeals, el RSS de Amazon de DealNews el RSS de 9to5Toys y la API de Woot.
+Sistemas externos: GitHub Actions (cómputo), cron-job.org (disparo cada 5 min), Supabase Postgres (estado), Telegram Bot API (alertas y comandos), un webhook de Discord (copia opcional de las ofertas), tiendas (VTEX ×6, Algolia de Alkosto, el JSON de las categorías de Homecenter y de Falabella, Amazon US, Newegg, Walmart, Best Buy, eBay por la Browse API, el catálogo de Mercado Libre por su API), el RSS de Slickdeals, el RSS de Amazon de DealNews el RSS de 9to5Toys y la API de Woot.
 
 ## Contenedores
 ```mermaid
@@ -16,6 +16,7 @@ flowchart LR
   gha -->|API con clave cada 15 min| woot[[Woot<br/>Computers, Electronics, Tools]]
   gha -->|psycopg, modo sesión, verify-full| db[(Supabase Postgres<br/>esquema discountz)]
   gha -->|getUpdates / sendMessage| tg[[Telegram Bot API]]
+  gha -->|webhook| dc[[Discord]]
   david([David]) <-->|comandos y alertas| tg
   gha -.->|ping opcional| hc[[healthchecks.io]]
   cron -->|workflow_dispatch cada hora| crawl[GitHub Actions<br/>python -m discountz crawl<br/>un job por tienda]
@@ -97,6 +98,8 @@ Migración `0017_mercadolibre` (ADR 0018): fuente `mercadolibre` (`sources/merca
 
 Migración `0018_semillas_por_ventanas` (ADR 0019): `catalog_item_seed_ix`, índice parcial `(price_minor, id)` de lo que puede ser semilla (en pesos, con EAN y desde 100.000), y `crawl_cursor.seed_price_minor`/`seed_item_id`, la última fila que leyeron las semillas (NULL: la vuelta empieza por la más cara).
 
+Migración `0022_discord` (ADR 0025): `outbox.discord_at`, la marca de lo que ya salió por Discord, y su índice parcial `outbox_discord_ix`.
+
 Dinero en `bigint` de unidad menor (COP exponente 0, USD exponente 2), porcentajes en puntos básicos e instantes en `timestamptz` UTC.
 
 ## Flujos clave
@@ -109,7 +112,7 @@ Dinero en `bigint` de unidad menor (COP exponente 0, USD exponente 2), porcentaj
    6. Plan puro por fuente: breaker, presupuestos, prioridades y modo caliente.
    7. Recolección por turnos rotativos: fetch → histórico → `evaluate()` → transacción corta.
    8. Confirmación por fuente (tormenta, ruta independiente o persistencia) y creación de alertas.
-   9. Composición al outbox, segunda pasada de la bandeja y entrega (≤ 15 mensajes).
+   9. Composición al outbox, segunda pasada de la bandeja y entrega (≤ 15 mensajes); después, si hay webhook, el pase de Discord manda lo vigente sin `outbox.discord_at`, esté como esté en Telegram (`app/discord.py`, ADR 0025).
    10. Mantenimiento diario, resumen de las 08:00, contadores, cierre y liberación del lease.
 
    Cada tienda tiene uno o dos productos canario que se leen una vez al día y cuando vence su breaker: un precio fuera de rango o una lectura fallida la marca rota; agotado o retirado (`stale`) no, porque la tienda respondió bien. Una tienda sin canario solo entra al plan mientras se recupera de un bloqueo, y de una fuente con el breaker abierto no se pide nada a la base (ADR 0024). La salud sale de una consulta por fuente (`db.source_health`) y avisa solo cuando una fuente cae o se cura.

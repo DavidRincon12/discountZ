@@ -114,7 +114,13 @@ def validate_photo(raw: bytes) -> bytes | None:
             img.verify()
         with Image.open(io.BytesIO(raw)) as img:
             img.load()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+    except (
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,  # PNG con la suma de control dañada
+        ValueError,
+        Image.DecompressionBombError,
+    ):
         return None
     return raw
 
