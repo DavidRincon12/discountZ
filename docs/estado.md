@@ -14,9 +14,9 @@
 - Antes, el PR #65 ([spec](superpowers/specs/2026-12-29-rastreo-ligero-design.md)): rastreo ligero, Slickdeals leído todo el día y un feed caído cuenta como falla. Y el PR #64 ([spec](superpowers/specs/2026-12-28-menos-basura-design.md)): regla de mérito y tres fuentes revividas (DescuentosTech, Homecenter y Éxito).
 
 ## Siguiente paso
-- Cuando Telegram conteste la apelación, *Actions → setup-bot*: en verde, el bot volvió y la cola sale sola. Si la rechazan, David decide por dónde salen las ofertas.
+- Mirar si Telegram aceptó la apelación: `sent=` mayor que 0 en los logs de *Actions → cycle* dice que el bot volvió, y la cola sale sola. *Actions → setup-bot* también lo dice, pero en rojo manda un correo y desde la rama de un PR le deja la cruz. Si la rechazan, David decide por dónde salen las ofertas.
 - Del PR #65, mirar dos mantenimientos: `egress_mb=` y `crawl_pace_bp` (debe llegar a 10.000), y compararlos a la semana con la página de uso de Supabase (los 170 bytes por fila del estimador pueden quedar cortos, ADR 0024). El catálogo de eBay baja solo a medida que se releen sus categorías.
-- Del PR #64, mirar una semana: tarjetas por día (`offer_log`, que cuenta también lo que no alcanzó a salir), `channel_filtered` en *Actions → cycle*, y que Éxito, Homecenter y DescuentosTech publiquen. Si salen menos de 60 o más de 150 al día, ajustar `[merit]` en `config/topics.toml`.
+- Del PR #64, mirar una semana: tarjetas por día (`offer_log`, que cuenta también lo que no alcanzó a salir), `channel_filtered` en *Actions → cycle*, y que Éxito y Homecenter publiquen (DescuentosTech volvió el 2026-12-29: 20 publicaciones leídas, 3 en la cola). Si salen menos de 60 o más de 150 al día, ajustar `[merit]` en `config/topics.toml`.
 - Woot: `bad_key` desde el 2026-11-20. David renueva el secreto `WOOT_API_KEY` o escribe `/fuente off woot`.
 - Ideas sin hacer: botón 👎 que silencia marca o categoría; leer 200 publicaciones por categoría de eBay en vez de 75 (misma cuota). G10 en `/buscar`: `check_batch` (`domain/guards.py`) no se llama.
 
