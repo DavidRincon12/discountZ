@@ -591,3 +591,98 @@ topic = "mascotas"
 source = "alkosto"
 prefixes = ["/accesorios automotores/", "/llantas/"]
 topic = "ferreteria"
+
+# ───────────── Qué oferta de los canales vale una tarjeta (ADR 0023)
+# Orden: `unusable`; un interés de David pasa; y si no, tema en `card`, piso de precio,
+# `excluded`, marca de `brands` (una tienda de Colombia en pesos no la necesita) y votos.
+# `brands`: el nombre como aparece en los títulos, sin importar mayúsculas, tildes ni signos; una
+# marca que se escribe de varias formas va entre corchetes. Cuenta la palabra exacta y solo antes
+# del uso: «Filtro para Dyson» no es Dyson, y por eso los juegos llevan también «para PlayStation».
+# No van palabras comunes («ring», «polar»): dejarían pasar cualquier cosa.
+# `unusable` y `excluded`: palabras seguidas, en singular o plural.
+# Al quitar o agregar algo, `tests/unit/test_merit_labels.py` dice qué ofertas reales cambian.
+
+[merit]
+min_score = 30  # votos de Slickdeals; con menos, se mira otra vez en la lectura siguiente
+brand_cards = 2  # tarjetas de la misma marca y tema en 24 horas
+
+brands = [
+  # Tecnología
+  "8BitDo", "Acer", "ADATA", "Alienware", "Amazfit", "Anker", "AOC", "APC",
+  ["Apple", "AirPods", "AirTag", "iPad", "iPhone", "MacBook"], "Aqara", "Arctic MX", "Arlo",
+  "ASRock", "ASUS", "Audio-Technica", "Baseus", "Beats", "Belkin", "BenQ",
+  ["be quiet", "bequiet"], "Blink", "Bose", "Boya", "Brother", "Canon", "CMF", "Cooler Master",
+  "Corsair", "Crucial", "Cricut", "DeepCool", "Dell", "DJI", "DualSense", "DualShock", "Echo",
+  "Elgato", "Epomaker", "Epson", "eufy", "EVGA", "Fanttik", "Fire TV", "Fitbit", "Fosi",
+  "Fujifilm", "Garmin", "Gigabyte", "Google", "GoPro", "Govee", "Hisense", "Hollyland", "Hori",
+  "HP", "Huawei", "HyperX", "Insignia", "Insta360", "Instax", "iOttie", "JBL", "Kasa",
+  "Keychron", "Kindle", "Kingston", "Kodak", "Lenovo", "Lexar", "LG", "Lian Li", "Logitech",
+  "Marshall", "Meta Quest", "Microsoft", "Motorola", "MSI",
+  "Netgear", "Nikon", ["Nintendo", "para Nintendo", "Switch 2"], "Noctua", "Nothing Phone",
+  "NZXT", "OnePlus", "OtterBox", "Philips",
+  ["PlayStation", "para PlayStation", "Play Station", "PS5", "para PS5", "PS4", "para PS4"],
+  "PNY", "Polaroid",
+  "PowerA", "Razer", "Redmi", "Redragon", "Reolink", ["Ring Doorbell", "Ring Video"], "Rode",
+  "ROG", "Roku", "Rosewill", "Samsung", ["SanDisk", "San Disk"], "Satechi", "Seagate",
+  "Secretlab", "Sennheiser", "Shure", "Skullcandy", "Sony", "Soundcore", "Spigen", "Starlink",
+  "Steam Deck", "SteelSeries", "SwitchBot", "Tapo", "TCL", "Thermalright", "Thermaltake",
+  "Tomtoc", ["TP-Link", "TPLink"], "Turtle Beach", "Twelve South", "UGREEN", "Viofo",
+  ["Western Digital", "WD"], "WiiM", "Wolfbox", "Wyze", ["Xbox", "para Xbox"], "Xiaomi", "XPG",
+  "Yale", "Yamaha",
+  # Ropa, calzado, relojes y maletas
+  "adidas", "Aeropostale", "Amazon Essentials", "American Eagle", "American Tourister", "ASICS",
+  "Birkenstock", "Boss", "Brooks", "Bulova", "Calvin Klein", "Carhartt", "Casio", "Champion",
+  "Citizen", "Clarks", "Coach", "Cole Haan", "Columbia", "Converse", "Crocs", "Delsey", "Dickies",
+  "Diesel", "Dockers", "Dr. Martens", "ecco", "Eddie Bauer", "Fila", "Fossil",
+  "Fruit of the Loom", "G-Shock", "Gap", "Gildan", "Guess", "Hanes", "Helly Hansen", "Herschel",
+  "Hoka", "Hurley", "Invicta", "JanSport", "Jordan", "K-Swiss", "Karl Lagerfeld", "Kate Spade",
+  "Lacoste", "Lee", ["Levi's", "Levis"], "Merrell", "Michael Kors", "Mizuno", "Nautica",
+  "New Balance", "New Era", "Nike", "North Face", "Oakley", "Osprey", "Patagonia", "Puma",
+  "Quiksilver", "Ralph Lauren", ["Ray-Ban", "RayBan"], "Reebok", "Salomon", "Samsonite",
+  "Saucony", "Seiko", "Skechers", "Sperry", "Steve Madden", "Swatch", "Timberland", "Timex",
+  "Tissot", "Tommy Hilfiger", "Totto", "UGG", "Under Armour", ["U.S. Polo", "US Polo"], "Vans",
+  "Vélez", "Wrangler",
+  # Casa, cocina, aseo y herramientas
+  "All-Clad", "Bialetti", "Bissell", ["Black+Decker", "Black and Decker"], "Bosch", "Breville",
+  "Brita", "Calphalon", "Challenger", "Chefman", "Contigo", "Corelle", "Cosori", "Craftsman",
+  "Cuisinart", ["De'Longhi", "DeLonghi"], "DeWalt", "Dreame", "Duracell", "Dyson", "Ecovacs",
+  "Electrolux", "Energizer", "Farberware", "Flexispot", "Haceb", "Hamilton Beach", "Henckels",
+  "Hoover", "Hydro Flask", "IKEA", "Imusa", "Instant Pot", "Intex", ["iRobot", "Roomba"],
+  "Kalley", "Kärcher", "Keurig", "KitchenAid", "Le Creuset", "Levoit", "Lodge", "Mabe", "Makita",
+  "Miele", "Milwaukee", "Nespresso", "Ninja", "Oster", "Owala", "OXO", "Pyrex", "Roborock",
+  "Rubbermaid", "Ryobi", "Samurai", "Shark", "SodaStream", "Stanley", ["T-fal", "Tefal"],
+  "Thermos", "Tramontina", "Vevor", "Victorinox", "Whirlpool", "Worx", "Yeti", "Zojirushi",
+  "Zwilling",
+  # Deporte y papelería
+  "Bowflex", "Coleman", "Everlast", "Faber-Castell", "Golty", "Igloo", "Moleskine",
+  "MuscleTech", "Ninebot", "Optimum Nutrition", "Prismacolor", "Schwinn", "Segway", "Sharpie",
+  "Shimano", "Spalding", "Speedo", "Staedtler", "Thule", "Wilson",
+]
+
+unusable = [
+  "S&S", "Subscribe & Save", "Select Accounts", "Select Accts", "Select Acct", "Select Accs",
+  "Select Amazon Accounts", "Select Areas", "Select Locations",
+  "gift card", "egift", "tarjeta regalo", "tarjeta de regalo", "live plant", "shrub",
+]
+
+excluded = [
+  # Niños
+  "niño", "niña", "bebé", "infantil", "juguete", "peluche", "disfraz", "kids", "toddler", "baby",
+  "boys", "girls", "toy", "Play-Doh",
+  # Ropa íntima
+  "brasier", "bra", "sostén", "sujetador", "panty", "panti", "pantaleta", "calzón", "tanga",
+  "thong", "braga", "lencería", "lingerie", "shapewear", "faja", "bodysuit", "bikini", "tankini",
+  "corset", "ropa interior para mujer", "ropa interior de mujer",
+  # Navidad y fiestas («Christmas» solo no: «for Christmas» es el regalo, no el producto)
+  "navideño", "navideña", "árbol de navidad", "luces de navidad", "guirnalda", "adorno",
+  "halloween", "cumpleaños", "globo", "christmas tree", "christmas lights",
+  "christmas string lights", "christmas decor", "ornament", "wreath", "garland",
+  "advent calendar", "calendario de adviento", "ugly sweater", "valentine",
+  # Licencias de reventa
+  "Office Pro Plus",
+]
+
+[merit.min_price]  # centavos de dólar y pesos; `default` vale para los temas que no aparecen
+default = { usd = 1500, cop = 60000 }
+tecnologia = { usd = 1000, cop = 40000 }
+libros = { usd = 1000, cop = 40000 }

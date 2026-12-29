@@ -14,10 +14,11 @@ reales (1.807 del rastreo en 30 días y 2.461 de canales en 14).
 
 Cada oferta de canal pasa por una lista corta de preguntas de sí o no (`domain/merit.py`), en orden y con
 motivo: se puede comprar desde Colombia, su tema va en tarjeta, cuesta lo mínimo, no es de un grupo
-excluido, tiene votos suficientes (Slickdeals), es de una marca conocida (salvo que la venda una tienda
-de Colombia en pesos) y su marca no llenó ya sus 2 tarjetas del día. Un interés de David salta todo menos
-la primera. Pisos, exclusiones y marcas están en `config/topics.toml`. Lo descartado queda visto y no va
-al resumen de la noche; el log `channel_filtered` cuenta cada motivo.
+excluido, es de una marca conocida (salvo que la venda una tienda de Colombia en pesos), tiene votos
+suficientes (Slickdeals) y su marca no llenó ya sus 2 tarjetas del día en ese tema. Un interés de David
+salta todo menos la primera. La lista de marcas es una para todos los temas, tecnología incluida. Pisos,
+exclusiones y marcas están en `[merit]` de `config/topics.toml`. Lo descartado queda visto y no va al
+resumen de la noche; el log `channel_filtered` cuenta cada motivo.
 
 En el rastreo: un «error de precio» exige estar por debajo del mínimo ya visto y 14 días de historia, la
 misma rebaja no vuelve en 30 días, y eBay sale solo con un interés y desde US$50.
@@ -38,6 +39,7 @@ sacrifica la marca desconocida buena que no toca un interés, y la lista de marc
 
 ## Cuándo revisar
 
-- Se sostiene con (hoy): ~250 publicaciones de canales al día, ~200 marcas en la lista.
+- Se sostiene con (hoy): ~250 publicaciones de canales al día, ~300 marcas en la lista y 349 ofertas
+  etiquetadas a mano (`tests/unit/test_merit_labels.py`: 96 % de la basura fuera, 98 % de lo bueno dentro).
 - Revisar si: salen menos de 60 o más de 150 al día durante una semana, o David pide de vuelta ofertas que
   `no_brand` está quitando.

@@ -27,8 +27,8 @@ Y tres fuentes calladas por fallas nuestras, no por bloqueos:
 
 ## 2. Metas
 
-- De ~260 a ~105 mensajes con ofertas al día («Equilibrado»), sin perder intereses, tecnología,
-  marcas conocidas ni bajadas de tiendas de Colombia.
+- De ~260 a ~105 mensajes con ofertas al día («Equilibrado»), sin perder intereses, marcas
+  conocidas (también en tecnología) ni bajadas de tiendas de Colombia.
 - Que una fuente no pueda quedar muda por un producto agotado, una página ilegible o un cursor viejo.
 - Cero avisos que no piden nada de David.
 - Bajar ≥ 80 % las filas que devuelve la BD, para que el rastreo vuelva a su ritmo completo
@@ -79,10 +79,15 @@ En orden; el primero que aplica es el motivo:
 | `unusable` | No se puede comprar desde Colombia: «S&S», «Select Accounts/Locations», tarjeta regalo, planta viva | Sí |
 | `topic_off` | El tema no va en tarjeta (perfil, ADR 0013) | No |
 | `cheap` | Menos de US$10 o $40.000 en tecnología y libros; US$15 o $60.000 en lo demás | No |
-| `excluded` | Niños y bebés, ropa íntima, Navidad y fiestas, belleza | No |
+| `excluded` | Niños y bebés, ropa íntima, Navidad y fiestas, licencias de reventa | No |
+| `no_brand` | Sin una marca de la lista antes de su uso («Filtro para Dyson» no es Dyson), salvo que la venda una tienda de Colombia en pesos | No |
 | `low_score` | Slickdeals con menos de 30 votos; no se marca: se mira otra vez en la lectura siguiente | No |
-| `no_brand` | Moda, hogar, electro, deportes y otros sin marca de la lista del tema, salvo que la venda una tienda de Colombia en pesos | No |
 | `brand_cap` | Ya salieron 2 de esa marca y tema en 24 h | No |
+
+La lista de marcas es una sola para todos los temas: repartida por tema, una consola que cae en «otros»
+o unos tenis en «deportes» se perdían por el tema y no por la marca. La tecnología también la exige: de
+94 títulos de tecnología sin marca en 14 días, casi todos eran cargadores, cámaras, proyectores y barras de
+sonido genéricos.
 
 Lo descartado queda visto (`baseline`) y no va al resumen de la noche. El log
 `channel_filtered source= code=<motivo> count=` dice cuánto quita cada regla.
@@ -144,5 +149,7 @@ publiquen. El PR 2 pide correr `migrate`; su migración solo crea índices y una
 
 - «Equilibrado», mientras David responde la tarjeta del hilo; «Estricto» y «Suave» son solo valores de
   `config/topics.toml`.
-- Las listas de marcas salen de las 4.268 tarjetas revisadas; se amplían con un PR de una línea.
+- La lista de marcas sale de las 4.268 tarjetas revisadas; se amplía con un PR de una línea.
+- Una marca de tecnología desconocida no sale si no toca un interés: con `/interes` o sumándola a la
+  lista vuelve.
 - Un solo PR para fuentes y filtro: revivir tres fuentes sin el filtro sumaría basura.

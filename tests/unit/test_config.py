@@ -24,6 +24,7 @@ from discountz.config import (
 )
 from discountz.domain.errors import ConfigError
 from discountz.domain.interests import interest_key
+from discountz.domain.merit import compile_brand, compile_phrase
 from discountz.domain.money import Currency
 from discountz.domain.params import DEFAULT_CATEGORIES, GlobalParams
 from discountz.domain.topics import TOPIC_CODES
@@ -482,6 +483,61 @@ def test_check_config_fails_on_unknown_topic_mode(
     monkeypatch.setattr("discountz.__main__.load_topics", partial(load_topics, bad))
     assert main(["check-config"]) == 2
     assert ".mode" in capsys.readouterr().err
+
+
+MERIT = """
+[merit]
+min_score = 30
+brand_cards = 2
+brands = ["Nike", ["Levi's", "Levis"]]
+unusable = ["S&S"]
+excluded = ["para niño"]
+
+[merit.min_price]
+default = { usd = 1500, cop = 60000 }
+tecnologia = { usd = 1000, cop = 40000 }
+"""
+
+
+def _topics_with_merit(folder: Path, merit: str) -> Path:
+    """Copia de `config/topics.toml` con otra sección `[merit]`, que es la última del archivo."""
+    src = Path("config/topics.toml").read_text(encoding="utf-8")
+    path = folder / "topics.toml"
+    path.write_text(src[: src.index("\n[merit]\n")] + merit, "utf-8")
+    return path
+
+
+def test_load_topics_reads_merit(tmp_path: Path) -> None:
+    merit = load_topics(_topics_with_merit(tmp_path, MERIT)).merit
+    assert merit.brands == (compile_brand(["Nike"]), compile_brand(["Levi's", "Levis"]))
+    assert merit.unusable == (compile_phrase("S&S"),)
+    assert merit.excluded == (compile_phrase("para niño"),)
+    assert (merit.min_score, merit.brand_cards) == (30, 2)
+    assert merit.min_price["tecnologia"] == {Currency.USD: 1000, Currency.COP: 40_000}
+    # Un tema sin piso propio usa `default`.
+    assert set(merit.min_price) == set(TOPIC_CODES)
+    assert merit.min_price["moda"] == {Currency.USD: 1500, Currency.COP: 60_000}
+
+
+BAD_MERIT = {
+    "unknown_topic": ("tecnologia = {", "jardin = {", "jardin"),
+    "no_default": ("default = { usd = 1500, cop = 60000 }\n", "", "default"),
+    "repeated_brand": ('"Nike"', '"Nike", "NIKE"', "nike"),
+    "repeated_name": ('"Levis"', '"Nike"', "nike"),
+    "empty_brand": ('"Nike"', '"¡!"', "brands"),
+    "empty_unusable": ('"S&S"', '"--"', "unusable"),
+    "empty_excluded": ('"para niño"', '"--"', "excluded"),
+    "zero_floor": ("usd = 1500", "usd = 0", "usd"),
+    "missing_section": (MERIT, "", "merit"),  # sin ella saldría toda la basura sin aviso
+}
+
+
+@pytest.mark.parametrize("problem", BAD_MERIT)
+def test_load_topics_rejects_bad_merit(problem: str, tmp_path: Path) -> None:
+    old, new, where = BAD_MERIT[problem]
+    assert old in MERIT
+    with pytest.raises(ConfigError, match=where):
+        load_topics(_topics_with_merit(tmp_path, MERIT.replace(old, new)))
 
 
 def test_seed_interests_load() -> None:

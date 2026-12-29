@@ -38,7 +38,8 @@ def _singular(word: str) -> str:
     return w[:-1] if len(w) > 3 and w.endswith("e") else w
 
 
-def _words(text: str) -> Words:
+def phrase_words(text: str) -> Words:
+    """Las palabras del texto normalizadas y en singular, para compararlas con `contains_phrase`."""
     return tuple(_singular(w) for w in normalize_title(text).split())
 
 
@@ -65,8 +66,8 @@ def compile_interest(
     return Interest(
         name=name,
         topic=topic,
-        terms=tuple(w for w in map(_words, terms) if w),
-        exclude=tuple(w for w in map(_words, exclude) if w),
+        terms=tuple(w for w in map(phrase_words, terms) if w),
+        exclude=tuple(w for w in map(phrase_words, exclude) if w),
         personal_id=personal_id,
     )
 
@@ -76,7 +77,8 @@ def interest_key(name: str) -> str:
     return normalize_title(name)
 
 
-def _contains(words: Words, term: Words, starts_before: int | None = None) -> bool:
+def contains_phrase(words: Words, term: Words, starts_before: int | None = None) -> bool:
+    """¿Están las palabras de `term` seguidas en `words` (y empiezan antes de `starts_before`)?"""
     n = len(term)
     last = len(words) - n + 1 if starts_before is None else min(starts_before, len(words) - n + 1)
     return any(words[i : i + n] == term for i in range(last))
@@ -96,9 +98,9 @@ def match_interest(title: str, interests: Sequence[Interest]) -> Interest | None
     best: Interest | None = None
     best_len = 0
     for interest in interests:
-        if any(_contains(words, t) for t in interest.exclude):
+        if any(contains_phrase(words, t) for t in interest.exclude):
             continue
-        found = max((len(t) for t in interest.terms if _contains(words, t, use)), default=0)
+        found = max((len(t) for t in interest.terms if contains_phrase(words, t, use)), default=0)
         if found > best_len:
             best, best_len = interest, found
     return best
