@@ -352,6 +352,7 @@ def test_params_ebay_defaults() -> None:
     assert e.ship_to_zip == "33166"
     assert (e.items_per_partition, e.max_items) == (75, 150_000)
     assert (e.min_feedback_pct, e.min_feedback_score) == (98, 100)
+    assert (e.interest_only, e.min_card_usd) == (True, 5000)
     assert e.excluded_roots == frozenset(
         {1, 99, 237, 260, 316, 550, 870, 1305, 3252, 10542, 11116, 20081, 45100, 64482, 172008}
     )

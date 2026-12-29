@@ -20,7 +20,7 @@ from discountz.app.crawl import (
     run_crawl_reconnecting,
 )
 from discountz.app.held import Slot, admit
-from discountz.config import load_params
+from discountz.config import EbayParams, load_params
 from discountz.domain.catalog import CatalogObservation, CatalogState
 from discountz.domain.errors import ParseError, Unavailable
 from discountz.domain.interests import Interest, compile_interest
@@ -245,6 +245,10 @@ class FakeCatalog:
         return detect_block_common(resp)
 
 
+# La detección se prueba sin el filtro de eBay (ADR 0023), que tiene sus pruebas.
+EBAY_OPEN = EbayParams(interest_only=False, min_card_usd=0)
+
+
 def deps(
     conn: psycopg.Connection,
     source: FakeCatalog,
@@ -254,6 +258,7 @@ def deps(
     holder: str = "gh:1:1",
     max_items: int | None = None,
     interests: tuple[Interest, ...] = (),
+    ebay: EbayParams = EBAY_OPEN,
 ) -> tuple[CrawlDeps, Transport]:
     transport = Transport(clock)
     d = CrawlDeps(
@@ -262,7 +267,7 @@ def deps(
         http=transport,
         credentials=NoCredentials(),
         topics=spec_profile(),
-        params=load_params(),
+        params=replace(load_params(), ebay=ebay),
         budget=CrawlBudget(0, 0, max_per_run, 100_000, 2500),
         holder=holder,
         monotonic=clock.monotonic,
@@ -280,9 +285,11 @@ def count(conn: psycopg.Connection, table: str, where: str = "true") -> int:
     return int(r[0])
 
 
-def seed_history(conn: psycopg.Connection, ext: str, price: int, *, ean: str | None = None) -> None:
-    """Producto visto 5 días a `price` estable: ya tiene `usual` y `min_seen`."""
-    start = T - timedelta(days=5)
+def seed_history(
+    conn: psycopg.Connection, ext: str, price: int, *, ean: str | None = None, days: int = 5
+) -> None:
+    """Producto visto `days` días a `price` estable: ya tiene `usual` y `min_seen`."""
+    start = T - timedelta(days=days)
     state = CatalogState(price, price, price, start, start, 20, None, None, None)
     repo.save_catalog_page(
         conn,
@@ -794,7 +801,7 @@ def test_a_warranty_listed_as_a_product_never_alerts(db: psycopg.Connection) -> 
 
 
 def test_crawl_price_error_also_posts_line_in_category(db: psycopg.Connection) -> None:
-    seed_history(db, "123", 199_900)
+    seed_history(db, "123", 199_900, days=15)
     src = FakeCatalog({"C:/1/": [[obs("123", 39_900)]]}, offers={"123": offer("123", 39_900)})
     d, _ = deps(db, src, Clock())
     run_crawl(d, T, minutes=60)
@@ -1001,6 +1008,49 @@ def test_same_read_keeps_listing_drop_when_bigger(db: psycopg.Connection) -> Non
     (row,) = repo.claim_outbox(db, 10, T)
     assert row.card is not None
     assert (row.card["kind"], row.card["reference_label"]) == ("catalog_drop", "Antes")
+
+
+RAM = compile_interest("Memoria RAM", "tecnologia", ["ddr5"])
+EBAY_STRICT = EbayParams(interest_only=True, min_card_usd=5000)
+
+
+def ebay_drops(conn: psycopg.Connection, titles: Mapping[str, tuple[str, int]]) -> FakeCatalog:
+    """Publicaciones que venían a US$80 y hoy bajan al precio dado."""
+    for ext in titles:
+        seed_ebay(conn, ext, 8_000, model=None)
+    page = [replace(eobs(e, p, None), title=t) for e, (t, p) in titles.items()]
+    return ebay_source(page, {e: p for e, (_, p) in titles.items()})
+
+
+def test_ebay_without_an_interest_neither_alerts_nor_spends_quota(db: psycopg.Connection) -> None:
+    """909 de sus 1.006 tarjetas de un mes no tocaban ningún interés (ADR 0023)."""
+    src = ebay_drops(db, {"900000000001": ("Vintage lamp", 6_000)})
+    d, transport = deps(db, src, Clock(), interests=(RAM,), ebay=EBAY_STRICT)
+    assert run_crawl(d, T, minutes=60).alerts == 0
+    assert "listings" not in transport.kinds()
+    saved = repo.load_catalog_states(db, EBAY, ["900000000001"])["900000000001"]
+    assert saved.price_minor == 6_000
+
+
+def test_ebay_interest_card_starts_at_its_floor(db: psycopg.Connection) -> None:
+    drops = {
+        "900000000001": ("Crucial DDR5 32GB", 4_999),
+        "900000000002": ("Kingston DDR5 32GB", 5_000),
+    }
+    d, _ = deps(db, ebay_drops(db, drops), Clock(), interests=(RAM,), ebay=EBAY_STRICT)
+    assert run_crawl(d, T, minutes=60).alerts == 1
+    (row,) = repo.claim_outbox(db, 10, T)
+    assert row.card is not None
+    assert (row.card["price_minor"], row.card["interest"]) == (5_000, "Memoria RAM")
+
+
+def test_ebay_offer_waits_when_its_interest_is_full(db: psycopg.Connection) -> None:
+    """Sin el interés no saldría: no puede usar el tope de la tienda."""
+    fill_interest_cap(db, "Memoria RAM", "tecnologia")
+    src = ebay_drops(db, {"900000000001": ("Kingston DDR5 32GB", 5_000)})
+    d, _ = deps(db, src, Clock(), interests=(RAM,), ebay=EBAY_STRICT)
+    assert run_crawl(d, T, minutes=60).alerts == 0
+    assert db.execute("SELECT delivery FROM discountz.alert").fetchone() == ("held",)
 
 
 def test_max_items_blocks_new_rows_only(db: psycopg.Connection) -> None:

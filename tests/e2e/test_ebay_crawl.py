@@ -22,6 +22,7 @@ from discountz.app.render import CASILLERO
 from discountz.config import load_params, load_topics
 from discountz.domain.catalog import CatalogState
 from discountz.domain.errors import CredentialUnavailable
+from discountz.domain.interests import compile_interest
 from discountz.infra import db as repo
 from discountz.infra.db import CatalogRow
 from discountz.infra.http import Files, HttpResponse, Method, Params
@@ -151,6 +152,7 @@ def test_ebay_crawl_end_to_end(db: psycopg.Connection) -> None:  # noqa: F811
         sleep=api.sleep,
         rnd=random.Random(1),
         max_items=crawl_max_items(CODE, params),
+        interests=(compile_interest("Tarjeta gráfica", "tecnologia", ["geforce rtx"]),),
     )
     result = run_crawl(deps, T, minutes=45)
     assert result.status == "ok"

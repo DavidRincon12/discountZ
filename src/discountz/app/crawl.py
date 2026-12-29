@@ -100,6 +100,7 @@ TRANSIENT_CODES = frozenset({"network", "timeout", "deadline", "retries_exhauste
 CONFIRM_TOL_PCT = 1  # la relectura debe quedar a ±1 % del precio visto
 SAMPLE_GAP = gap_h(timedelta(hours=6))
 ERRORS_TOPIC = "errores"
+EBAY = "ebay_us"
 # Fuentes sembradas con EAN (spec de Mercado Libre §1.3).
 REFRESH_AFTER = timedelta(hours=6)  # lo seguido y leído hace menos no se relee
 SEED_CHUNK = 20  # lecturas que se guardan juntas (y se conservan si la corrida para)
@@ -108,7 +109,7 @@ SEED_WINDOWS = 25  # ventanas por corrida, como máximo
 
 # Con la BD en ≥ 480 MB el mantenimiento pausa el descubrimiento: también el rastreo de las
 # tiendas más grandes (spec del rastreo §7.2).
-PAUSED_BY_SIZE = frozenset({"exito", "carulla", "ebay_us", "alkosto", "jumbo"})
+PAUSED_BY_SIZE = frozenset({"exito", "carulla", EBAY, "alkosto", "jumbo"})
 CrawlStatus = Literal[
     "ok", "partial", "blocked", "breaker_open", "skipped_locked", "skipped_schema", "disabled"
 ]  # breaker_open: ya estaba abierto al empezar; no es una falla nueva (exit 0)
@@ -612,7 +613,7 @@ class _Run:
             best = self.best_candidate(prev, o, cand, peers, topic, interest)
             if best is None:
                 continue
-            if params[topic].mode != "card" and interest is None:  # fuera del perfil
+            if not self.carded(o, topic, interest):
                 self.off_profile += 1  # se guarda sin confirmar
                 continue
             found.append(best)
@@ -627,6 +628,16 @@ class _Run:
         db.save_catalog_page(self.conn, self.code, list(rows.values()), self.now)
         if fresh and confirm:
             self.confirm(fresh, real)
+
+    def carded(self, o: CatalogObservation, topic: str, interest: str | None) -> bool:
+        """¿Puede ir en tarjeta? Un interés salta el perfil de temas; eBay sale solo con uno y
+        desde su precio mínimo (ADR 0023)."""
+        if interest is None and self.deps.topics.params[topic].mode != "card":
+            return False
+        if self.code != EBAY:
+            return True
+        ebay = self.deps.params.ebay
+        return o.price.minor >= ebay.min_card_usd and not (interest is None and ebay.interest_only)
 
     def topic_of(self, o: CatalogObservation, topics: Mapping[str, str] | None) -> str:
         """El tema dado (semilla o fila) si sigue en el perfil; si no, el de la ruta."""
@@ -814,7 +825,7 @@ class _Run:
                 return
             card = _card(self.code, f.topic, title, url, facts, cand, f.peers, f.interest)
             # Con el tope del interés lleno, lo que también saldría sin él usa el de la tienda.
-            alone = topic.mode == "card" and meets_floors(cand, self.deps.params.glob)
+            alone = self.carded(f.obs, f.topic, None) and meets_floors(cand, self.deps.params.glob)
             slot = Slot(self.code, f.topic, kind, cand.drop_bp, f.interest, alone)
             cards, per_interest = self.deps.params.daily_cards, self.deps.interest_cap
             line = held_catalog_line(card)
@@ -912,7 +923,7 @@ def _error_line(store: str, title: str, cand: CatalogCandidate, listing_id: int)
 
 def crawl_max_items(code: str, params: AppParams) -> int | None:
     """Tope de publicaciones guardadas (eBay) o seguidas (Mercado Libre); las demás no tienen."""
-    if code == "ebay_us":
+    if code == EBAY:
         return params.ebay.max_items
     return params.meli.max_items if code == "mercadolibre" else None
 

@@ -257,6 +257,8 @@ class _Ebay(_Strict):
     max_items: Pos = 150_000
     min_feedback_pct: Annotated[int, Field(ge=0, le=100)] = 98
     min_feedback_score: NonNeg = 100
+    interest_only: bool = True
+    min_card_usd: NonNeg = 5000
     excluded_roots: list[Pos] = Field(default_factory=list)
 
 
@@ -286,6 +288,8 @@ class EbayParams:
     max_items: int = 150_000
     min_feedback_pct: int = 98
     min_feedback_score: int = 100
+    interest_only: bool = True  # sin un interés no sale en tarjeta (ADR 0023)
+    min_card_usd: int = 5000  # centavos: precio mínimo de la tarjeta
     excluded_roots: frozenset[int] = frozenset()
 
 
@@ -435,6 +439,8 @@ def load_params(path: Path = PARAMS_PATH) -> AppParams:
             max_items=raw.ebay.max_items,
             min_feedback_pct=raw.ebay.min_feedback_pct,
             min_feedback_score=raw.ebay.min_feedback_score,
+            interest_only=raw.ebay.interest_only,
+            min_card_usd=raw.ebay.min_card_usd,
             excluded_roots=frozenset(raw.ebay.excluded_roots),
         ),
         meli=MeliParams(max_items=raw.mercadolibre.max_items),

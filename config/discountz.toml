@@ -508,6 +508,8 @@ items_per_partition = 75       # publicaciones mejor posicionadas por categoría
 max_items = 150000             # tope de publicaciones guardadas
 min_feedback_pct = 98
 min_feedback_score = 100
+interest_only = true           # en tarjeta solo lo que coincide con un interés (ADR 0023)
+min_card_usd = 5000            # centavos: y desde US$50, que por casillero lo barato no rinde
 # Raíces fuera: coleccionables, arte, servicios, boletas, bienes raíces y tarjetas regalo.
 excluded_roots = [1, 99, 237, 260, 316, 550, 870, 1305, 3252, 10542, 11116, 20081, 45100, 64482, 172008]
 
