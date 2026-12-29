@@ -255,6 +255,20 @@ Opcional: un canal de Discord que recibe cada oferta y el resumen de la noche co
 
 La primera vez llegan también las ofertas vigentes de las últimas 12 horas, 15 por ciclo. Si el log del ciclo dice `discord_off`, el webhook se borró o la URL está mal copiada: crea otro y actualiza el secreto. Con `discord_failed` se reintenta solo en el ciclo siguiente. Para apagarlo, borra el secreto.
 
+### 25. Discord por categorías
+
+Opcional: además del canal general, una copia de cada oferta en el canal de su tema, y lo leído de los canales de Telegram también en uno propio. Las copias llegan sin sonido, para que cada oferta suene una sola vez.
+
+1. **Canales.** Crea los que quieras con estos nombres, cada uno con su webhook: `tecnologia`, `electro`, `hogar`, `moda`, `deportes`, `libros`, `otros`, `errores` (posibles errores de precio) y `telegram`. Un tema sin canal va a `otros`.
+2. **Secreto.** En *Settings → Secrets and variables → Actions* crea `DISCORD_WEBHOOKS`, con una línea por canal: su nombre, un espacio y la URL de su webhook.
+
+```
+tecnologia https://discord.com/api/webhooks/…
+hogar https://discord.com/api/webhooks/…
+```
+
+Los resúmenes de varios temas salen solo en el general. Una copia que falla no se repite (la oferta ya está en el general). Si el log del ciclo dice `discord_off code=bad_route`, hay líneas mal escritas (`count=` dice cuántas); con `ref=<canal>`, el webhook de ese canal ya no existe. Para volver a un solo canal, borra el secreto.
+
 ### Si algo falla
 
 - Sin resumen diario de las 08:00: revisa *Actions → cycle* (workflows desactivados, secreto caducado o Supabase pausado).

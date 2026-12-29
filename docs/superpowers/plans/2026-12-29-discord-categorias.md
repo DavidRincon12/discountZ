@@ -28,8 +28,8 @@
 
 **Interfaces:** Produces `parse_routes(text: str, allowed: Collection[str]) -> tuple[dict[str, SecretStr], int]` (canales y líneas que no se entendieron); `Settings.discord_webhooks: SecretStr | None`.
 
-- [ ] **Step 1:** pruebas. Expected: FAIL.
-- [ ] **Step 2:** implementarlo. Expected: PASS. Commit.
+- [x] **Step 1:** pruebas. Expected: FAIL.
+- [x] **Step 2:** implementarlo. Expected: PASS. Commit.
 
 ### Task 2: Reparte cada oferta
 
@@ -37,9 +37,9 @@
 
 **Interfaces:** Consumes `parse_routes`. Produces `ROUTES: frozenset[str]`; `deliver_discord(..., routes: Mapping[str, DiscordWebhook])`; `CycleDeps.discord_routes`; `DiscordRow.topic` y `.dedup_key`.
 
-- [ ] **Step 1:** pruebas de reparto, silencio y canal caído. Expected: FAIL.
-- [ ] **Step 2:** implementarlo. Expected: PASS. Commit.
+- [x] **Step 1:** pruebas de reparto, silencio y canal caído. Expected: FAIL.
+- [x] **Step 2:** implementarlo. Expected: PASS. Commit.
 
 ### Task 3: Documentación y cierre
 
-- [ ] **Step 1:** README, `CLAUDE.md`, `docs/architecture.md`, `docs/estado.md`; verificación completa; revisión; PR.
+- [x] **Step 1:** README, `CLAUDE.md`, `docs/architecture.md`, `docs/estado.md`; verificación completa; revisión; PR.

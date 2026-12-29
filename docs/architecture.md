@@ -112,7 +112,7 @@ Dinero en `bigint` de unidad menor (COP exponente 0, USD exponente 2), porcentaj
    6. Plan puro por fuente: breaker, presupuestos, prioridades y modo caliente.
    7. Recolección por turnos rotativos: fetch → histórico → `evaluate()` → transacción corta.
    8. Confirmación por fuente (tormenta, ruta independiente o persistencia) y creación de alertas.
-   9. Composición al outbox, segunda pasada de la bandeja y entrega (≤ 15 mensajes); después, si hay webhook, el pase de Discord manda lo vigente sin `outbox.discord_at`, esté como esté en Telegram (`app/discord.py`, ADR 0025).
+   9. Composición al outbox, segunda pasada de la bandeja y entrega (≤ 15 mensajes); después, si hay webhook, el pase de Discord manda lo vigente sin `outbox.discord_at`, esté como esté en Telegram (`app/discord.py`, ADR 0025) y copia cada oferta al canal de su tema y, si se leyó de un canal de Telegram, al de Telegram (ADR 0026).
    10. Mantenimiento diario, resumen de las 08:00, contadores, cierre y liberación del lease.
 
    Cada tienda tiene uno o dos productos canario que se leen una vez al día y cuando vence su breaker: un precio fuera de rango o una lectura fallida la marca rota; agotado o retirado (`stale`) no, porque la tienda respondió bien. Una tienda sin canario solo entra al plan mientras se recupera de un bloqueo, y de una fuente con el breaker abierto no se pide nada a la base (ADR 0024). La salud sale de una consulta por fuente (`db.source_health`) y avisa solo cuando una fuente cae o se cura.
