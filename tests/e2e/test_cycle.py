@@ -25,6 +25,7 @@ from discountz.config import (
     load_params,
     load_topics,
 )
+from discountz.domain.health import BreakerState
 from discountz.domain.interests import compile_interest
 from discountz.domain.money import Currency
 from discountz.domain.scheduling import plan_run
@@ -312,10 +313,41 @@ def test_price_drop_marks_hot_and_next_plan_prioritizes_it(conn: psycopg.Connect
     assert hot == (T + timedelta(hours=2),)
     params = load_params()
     later = T + timedelta(minutes=5)
-    inp = repo.load_plan_input(conn, later, params.budgets, params.events, timedelta(minutes=15))
+    inp = repo.load_plan_input(conn, later, params.budgets, params.events, load_canaries())
     plan = plan_run(inp, later)
     assert plan["exito"][0].kind == "hot"
     assert lid in plan["exito"][0].payload_ids
+
+
+def test_store_without_canary_heals_by_itself(conn: psycopg.Connection) -> None:
+    """Alkosto no tiene canario: el ciclo cierra su breaker al vencer, lo limpia a las 24 h y
+    después no vuelve a abrirle una corrida vacía."""
+    conn.execute(
+        """UPDATE discountz.source
+              SET canary_checked_at = NULL, canary_ok = NULL, health = 'blocked',
+                  notified_health = 'blocked'
+            WHERE code = 'alkosto'"""
+    )
+    conn.execute(  # sin mantenimiento ni resumen en los días que pasan
+        "UPDATE discountz.bot_state SET last_maintenance_on = %(on)s, last_summary_on = %(on)s",
+        {"on": T.date() + timedelta(days=9)},
+    )
+    tripped = BreakerState("open", T, 1, 0, 0, 0, T - timedelta(minutes=30), "blocked")
+    repo.save_breaker(conn, "alkosto", tripped)
+
+    def cycle_at(hours: int) -> tuple[str, str, int, int]:
+        run_cycle(deps(conn, {"alkosto": FakeHttp({})}, telegram()), T + timedelta(hours=hours))
+        row = conn.execute(
+            """SELECT health, breaker, breaker_trips,
+                      (SELECT count(*) FROM discountz.source_hourly_stat WHERE source = code)::int
+                 FROM discountz.source WHERE code = 'alkosto'"""
+        ).fetchone()
+        assert row is not None
+        return row
+
+    assert cycle_at(0) == ("degraded", "closed", 1, 1)
+    assert cycle_at(25) == ("healthy", "closed", 0, 2)
+    assert cycle_at(27) == ("healthy", "closed", 0, 2)  # sin corrida: ninguna hora nueva
 
 
 @pytest.mark.parametrize(
@@ -436,6 +468,46 @@ def slickdeals_search(conn: psycopg.Connection) -> None:
 def feed_http(amazon: FakeHttp, *items: tuple[str, str]) -> dict[str, HttpClient]:
     rss = slickdeals_rss(*items)
     return {"slickdeals": FakeHttp({RSS_URL: rss}), "amazon_us": amazon}
+
+
+def feed_schedule(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return conn.execute(
+        """SELECT count(*), min(last_run_at), max(consecutive_failures), min(consecutive_failures),
+                  count(DISTINCT next_run_at), min(next_run_at) > %s
+             FROM discountz.search WHERE source = 'slickdeals'""",
+        (T,),
+    ).fetchall()
+
+
+def add_feed_searches(conn: psycopg.Connection) -> None:
+    """Tres búsquedas del feed y solo «rtx 5070» vencida; «990 evo» es la que tiene un lead."""
+    for query, due, failures in (("rtx 5070", -1, 0), ("990 evo", 10, 1), ("airpods", 20, 0)):
+        conn.execute(
+            """INSERT INTO discountz.search
+                      (source, query, category, next_run_at, consecutive_failures)
+               VALUES ('slickdeals', %s, 'componentes', %s, %s)""",
+            (query, T + timedelta(minutes=due), failures),
+        )
+
+
+def test_feed_serves_every_search_and_reschedules_them_together(conn: psycopg.Connection) -> None:
+    """El RSS es uno solo: pedirlo para cada búsqueda que vencía gastaba las 60 lecturas del día
+    entre las 3 y las 7 de la mañana."""
+    add_feed_searches(conn)
+    amazon = FakeHttp({AMAZON_DP: amazon_page(7_499)})
+    https = feed_http(amazon, EVO_LEAD)
+    assert run_cycle(deps(conn, https, telegram()), T).status == "ok"
+    feed = https["slickdeals"]
+    assert isinstance(feed, FakeHttp) and len(feed.calls) == 1
+    assert [url for _, url, _ in amazon.calls] == [AMAZON_DP]
+    assert feed_schedule(conn) == [(3, T, 0, 0, 1, True)]
+
+
+def test_feed_failure_reschedules_every_search_together(conn: psycopg.Connection) -> None:
+    add_feed_searches(conn)
+    down = FakeHttp({RSS_URL: HttpResponse(503, RSS_URL, {}, b"", 3)})
+    run_cycle(deps(conn, {"slickdeals": down, "amazon_us": FakeHttp({})}, telegram()), T)
+    assert feed_schedule(conn) == [(3, T, 2, 1, 1, True)]
 
 
 def test_u34_slickdeals_lead_alerts_community_deal(conn: psycopg.Connection) -> None:

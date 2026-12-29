@@ -195,7 +195,7 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
     conn, params = deps.conn, deps.params
     db.recover_outbox(conn, now)
     updates = _inbox(deps, now)
-    inp = db.load_plan_input(conn, now, params.budgets, params.events, CYCLE)
+    inp = db.load_plan_input(conn, now, params.budgets, params.events, deps.canaries)
     plan = plan_run(inp, now)
     stores = {
         code: src
@@ -392,13 +392,8 @@ def _close_source(conn: psycopg.Connection, r: SourceRun, now: datetime) -> None
     with conn.transaction():
         db.add_hour_stat(conn, r.code, now, stat, offers=r.counters.offers, **extra)
         db.save_breaker(conn, r.code, breaker)
-        row = db.source_health(conn, r.code)
-        health = classify_health(
-            db.load_hour_stats(conn, r.code, now),
-            breaker,
-            row.canary_ok,
-            db.max_consecutive_empty(conn, r.code),
-        )
+        row = db.source_health(conn, r.code, now)
+        health = classify_health(row.window, breaker, row.canary_ok, row.consecutive_empty)
         # De una avería a otra no hay nada nuevo que hacer: el resumen diario trae el detalle.
         notify = (health == "healthy") != (row.notified_health == "healthy")
         db.save_health(conn, r.code, health, now, notified=notify)

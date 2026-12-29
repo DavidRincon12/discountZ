@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 import psycopg
 import pytest
 
-from discountz.domain.catalog import CatalogState
+from discountz.config import load_params
+from discountz.domain.catalog import MIN_READS, CatalogObservation, CatalogState, observe
+from discountz.domain.model import SellerClass
+from discountz.domain.money import Currency, Money
 from discountz.infra import db as repo
 from discountz.infra.db import CatalogRow, CrawlCursor, SeedMark
+from tests.profiles import spec_profile
 
 pytestmark = pytest.mark.integration
 T = datetime(2026, 10, 16, 12, tzinfo=UTC)
@@ -76,6 +83,88 @@ def test_save_page_moves_last_seen_at_most_once_a_day(db: psycopg.Connection) ->
     later = T + timedelta(hours=25)
     repo.save_catalog_page(db, "exito", [row("1", 99_900, reads=3)], later)
     assert seen() == later
+
+
+def test_page_brings_only_what_the_rule_would_move(db: psycopg.Connection) -> None:
+    """La consulta filtra y no decide: `observe` dice qué movería esta lectura, y solo eso vuelve,
+    más lo que tiene modelo y lo que toca marcar como visto hoy (ADR 0024)."""
+    topic, glob = spec_profile().params["tecnologia"], load_params().glob
+    batches: dict[datetime, list[CatalogRow]] = {}
+    seen: list[tuple[str, int]] = []
+    expected: set[str] = set()
+    combos = product(
+        (99_900, 89_900),  # precio leído: igual o distinto del guardado
+        (None, 99_900, 120_000),  # «antes»: ninguno, ya es este precio, otro
+        (1, 2, 5),  # lecturas a este precio
+        (23, 24),  # horas a este precio
+        (23, 24),  # horas desde la última marca de visto
+        (None, "123456"),  # modelo
+    )
+    for i, (price, usual, reads, stable_h, seen_h, model) in enumerate(combos):
+        ext, first = str(1000 + i), T - timedelta(days=9)
+        stable_since = T - timedelta(hours=stable_h)
+        before = CatalogState(99_900, usual, usual, first, stable_since, reads, None, None, None)
+        o = CatalogObservation(
+            ext, Money(price, Currency.COP), "/", None, SellerClass.FIRST_PARTY, model
+        )
+        after, candidate, _ = observe(before, o, T, topic, glob)
+        same = replace(after, reads_at_price=reads, min_seen_at=None) == before
+        moves = candidate is not None or not same or reads < MIN_READS
+        if moves or model is not None or seen_h == 24:
+            expected.add(ext)
+        item = CatalogRow(ext, None, "tecnologia", "COP", before, model)
+        batches.setdefault(T - timedelta(hours=seen_h), []).append(item)
+        seen.append((ext, price))
+    for at, items in batches.items():
+        repo.save_catalog_page(db, "exito", items, at)
+    page = repo.load_catalog_page(db, "exito", seen, T)
+    assert set(page) == expected
+    assert page == repo.load_catalog_states(db, "exito", sorted(expected))
+    assert 0 < len(expected) < len(seen)
+
+
+def test_filtered_reads_find_the_same_drops(db: psycopg.Connection) -> None:
+    """Un mes de precios al azar: leer solo lo que pide trabajo detecta las mismas bajadas, en el
+    mismo momento y contra el mismo «antes», que aplicar todas las lecturas."""
+    topic, glob, rnd = spec_profile().params["tecnologia"], load_params().glob, random.Random(7)
+    prices = {str(1000 + i): 199_900 for i in range(40)}
+    every: dict[str, CatalogState] = {}
+    now, drops = T, 0
+    for _ in range(60):
+        now += timedelta(hours=rnd.randint(1, 23))
+        for ext in prices:
+            if rnd.random() < 0.15:
+                prices[ext] = rnd.choice((219_900, 199_900, 169_900, 139_900, 99_900))
+        page = repo.load_catalog_page(db, "exito", list(prices.items()), now)
+        rows = []
+        for ext, price in prices.items():
+            o = CatalogObservation(
+                ext, Money(price, Currency.COP), "/", None, SellerClass.FIRST_PARTY
+            )
+            every[ext], expected, _ = observe(every.get(ext), o, now, topic, glob)
+            found = None
+            if ext in page:
+                state_, found, _ = observe(page[ext], o, now, topic, glob)
+                rows.append(CatalogRow(ext, None, "tecnologia", "COP", state_))
+            assert found == expected
+            drops += found is not None
+        repo.save_catalog_page(db, "exito", rows, now)
+    assert drops > 20
+
+
+def test_page_marks_new_products_with_none(db: psycopg.Connection) -> None:
+    """El mismo id guardado en otra tienda también es nuevo aquí."""
+    repo.save_catalog_page(db, "carulla", [row("1", 99_900)], T)
+    assert repo.load_catalog_page(db, "exito", [("1", 99_900)], T) == {"1": None}
+    assert repo.load_catalog_page(db, "exito", [], T) == {}
+
+
+def test_page_with_a_product_twice_brings_it_if_either_price_moved(db: psycopg.Connection) -> None:
+    quiet = row("1", 99_900, reads=MIN_READS)
+    repo.save_catalog_page(db, "exito", [quiet], T)
+    assert repo.load_catalog_page(db, "exito", [("1", 99_900)], T) == {}
+    page = repo.load_catalog_page(db, "exito", [("1", 99_900), ("1", 89_900)], T)
+    assert page == {"1": quiet.state}
 
 
 def test_hot_ids_ordered_by_recent_change(db: psycopg.Connection) -> None:
@@ -218,6 +307,17 @@ def test_save_page_keeps_model_key_when_missing(db: psycopg.Connection) -> None:
     repo.save_catalog_page(db, "ebay_us", [ebay("222222222", 9000, model_key=None)], T)
     r = db.execute("SELECT model_key FROM discountz.catalog_item").fetchone()
     assert r == ("123456",)
+
+
+def test_delete_catalog_items_only_in_its_source(db: psycopg.Connection) -> None:
+    repo.save_catalog_page(db, "ebay_us", [row("1", 1), row("2", 2)], T)
+    repo.save_catalog_page(db, "exito", [row("1", 99_900)], T)
+    assert repo.delete_catalog_items(db, "ebay_us", ["1", "9"]) == 1
+    assert repo.delete_catalog_items(db, "ebay_us", []) == 0
+    left = db.execute(
+        "SELECT source, external_id FROM discountz.catalog_item ORDER BY 1"
+    ).fetchall()
+    assert left == [("ebay_us", "2"), ("exito", "1")]
 
 
 def test_count_catalog_items(db: psycopg.Connection) -> None:

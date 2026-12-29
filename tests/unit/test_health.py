@@ -7,7 +7,7 @@ import pytest
 from discountz.domain.health import (
     BreakerEvent,
     BreakerState,
-    HourStat,
+    HealthWindow,
     breaker_transition,
     classify_health,
     effective_state,
@@ -110,42 +110,49 @@ def test_quarantine_ticks_down_only_on_clean_cycles() -> None:
     assert tick_quarantine(CLOSED, parse_errors=0, canary_in_range=True).quarantine_cycles == 0
 
 
-def hours(n: int, **kw: int) -> list[HourStat]:
-    base = dict(requests=0, ok=0, blocked=0, parse_errors=0, soft_empty=0, confirm_mismatch=0)
-    base.update(kw)
-    return [HourStat(**base) for _ in range(n)]
+def window(**kw: int) -> HealthWindow:
+    zero = dict.fromkeys(("requests", "ok", "soft_empty", "confirm_mismatch"), 0)
+    return HealthWindow(**(zero | {"requests_6h": 0, "blocked_6h": 0} | kw))
+
+
+FINE = window(requests=240, ok=240, requests_6h=60)
 
 
 def test_healthy() -> None:
-    assert classify_health(hours(24, requests=10, ok=10), CLOSED, True, 0) == "healthy"
+    assert classify_health(FINE, CLOSED, True, 0) == "healthy"
+    assert classify_health(window(), CLOSED, None, 0) == "healthy"
 
 
 def test_broken_when_breaker_open_by_parse_or_canary_out_of_range() -> None:
     s = CLOSED
     for _ in range(3):
         s = step(s, BreakerEvent.PARSE_ERROR)
-    assert classify_health(hours(24, requests=10, ok=10), s, True, 0) == "broken"
-    assert classify_health(hours(24, requests=10, ok=10), CLOSED, False, 0) == "broken"
-    assert classify_health(hours(24, requests=10, ok=10), CLOSED, None, 3) == "broken"
+    assert classify_health(FINE, s, True, 0) == "broken"
+    assert classify_health(FINE, CLOSED, False, 0) == "broken"
+    assert classify_health(FINE, CLOSED, None, 3) == "broken"
+    assert classify_health(FINE, CLOSED, None, 2) == "healthy"
 
 
 def test_three_soft_empty_cycles_is_broken() -> None:
-    stats = hours(21, requests=10, ok=10) + hours(3, requests=2, ok=2, soft_empty=1)
-    assert classify_health(stats, CLOSED, True, 0) == "broken"
+    assert classify_health(replace(FINE, soft_empty=3), CLOSED, True, 0) == "broken"
+    assert classify_health(replace(FINE, soft_empty=2), CLOSED, True, 0) == "healthy"
 
 
 def test_blocked_by_breaker_or_rate_in_last_6h() -> None:
-    assert classify_health(hours(24), step(CLOSED, BreakerEvent.HARD_BLOCK), True, 0) == "blocked"
-    stats = hours(18, requests=10, ok=10) + hours(6, requests=1, ok=0, blocked=1)
-    assert classify_health(stats, CLOSED, True, 0) == "blocked"
-    few = hours(21, requests=10, ok=10) + hours(3, requests=1, ok=0, blocked=1)
-    assert classify_health(few, CLOSED, True, 0) != "blocked"
+    assert classify_health(window(), step(CLOSED, BreakerEvent.HARD_BLOCK), True, 0) == "blocked"
+    half = window(requests=204, ok=202, requests_6h=4, blocked_6h=2)
+    assert classify_health(half, CLOSED, True, 0) == "blocked"
+    assert classify_health(replace(half, blocked_6h=1), CLOSED, True, 0) == "healthy"
+    few = window(requests=203, ok=200, requests_6h=3, blocked_6h=3)
+    assert classify_health(few, CLOSED, True, 0) == "healthy"
 
 
 def test_degraded_by_success_rate_trip_or_mismatch() -> None:
-    low = hours(24, requests=1, ok=0) + hours(1, requests=19, ok=19)
-    assert classify_health(low[-24:], CLOSED, True, 0) == "degraded"
+    low = window(requests=20, ok=15)
+    assert classify_health(low, CLOSED, True, 0) == "degraded"
+    assert classify_health(replace(low, ok=16), CLOSED, True, 0) == "healthy"
+    assert classify_health(window(requests=19, ok=0), CLOSED, True, 0) == "healthy"
     tripped = replace(CLOSED, trips=1, last_trip_at=T - HOUR, last_trip_kind="unavailable")
-    assert classify_health(hours(24, requests=10, ok=10), tripped, True, 0) == "degraded"
-    mism = hours(21, requests=10, ok=10) + hours(3, requests=10, ok=10, confirm_mismatch=1)
-    assert classify_health(mism, CLOSED, True, 0) == "degraded"
+    assert classify_health(FINE, tripped, True, 0) == "degraded"
+    assert classify_health(replace(FINE, confirm_mismatch=3), CLOSED, True, 0) == "degraded"
+    assert classify_health(replace(FINE, confirm_mismatch=2), CLOSED, True, 0) == "healthy"

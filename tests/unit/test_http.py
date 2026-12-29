@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 
 import httpx
@@ -78,6 +79,16 @@ def test_503_retries_twice_then_unavailable() -> None:
         paced(fake, clock).request("GET", URL)
     assert len(fake.calls) == 3
     assert exc.value.http_status == 503
+
+
+def test_failure_without_budget_to_retry_is_the_source_failing() -> None:
+    """Con una petición por corrida (los feeds), un 503 salía como «sin presupuesto»: ni contaba
+    para el breaker ni se reprogramaba, y el feed caído se pedía en cada ciclo."""
+    fake = FakeHttp({URL: ok(status=503)})
+    clock = Clock()
+    with pytest.raises(Unavailable) as exc:
+        paced(fake, clock, replace(BUDGET, max_per_run=1)).request("GET", URL)
+    assert (len(fake.calls), exc.value.http_status, clock.sleeps) == (1, 503, [])
 
 
 def test_retry_succeeds_on_second_attempt() -> None:

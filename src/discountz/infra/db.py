@@ -6,7 +6,7 @@ Reglas: transacciones cortas con `with conn.transaction()` y nunca HTTP dentro d
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -15,9 +15,9 @@ import psycopg
 from psycopg import errors, sql
 from psycopg.types.json import Jsonb
 
-from discountz.domain.catalog import CatalogState
+from discountz.domain.catalog import MIN_READS, STABLE_FOR, CatalogState
 from discountz.domain.evaluate import AlertRecord, ListingState
-from discountz.domain.health import BreakerState, HourStat
+from discountz.domain.health import BreakerState, HealthWindow, HourStat, effective_state
 from discountz.domain.merit import Brand
 from discountz.domain.model import AlertKind, ListingRef, Maturity, Offer, SearchSpec, SellerClass
 from discountz.domain.money import Currency, Money
@@ -698,21 +698,6 @@ def add_hour_stat(
     )
 
 
-def load_hour_stats(conn: psycopg.Connection, source: str, now: datetime) -> list[HourStat]:
-    """Las últimas 24 horas en orden, con ceros en las horas sin datos."""
-    end = now.replace(minute=0, second=0, microsecond=0)
-    start = end - timedelta(hours=23)
-    rows = conn.execute(
-        """SELECT hour_start, requests, ok, blocked, parse_errors, soft_empty, confirm_mismatch
-             FROM discountz.source_hourly_stat
-            WHERE source = %s AND hour_start BETWEEN %s AND %s""",
-        (source, start, end),
-    ).fetchall()
-    by_hour = {r[0]: HourStat(*r[1:]) for r in rows}
-    zero = HourStat(0, 0, 0, 0, 0, 0)
-    return [by_hour.get(start + timedelta(hours=i), zero) for i in range(24)]
-
-
 # ───────────── Seguimientos y búsquedas
 
 
@@ -1288,23 +1273,38 @@ class SearchRow:
     consecutive_empty: int
 
 
+_SEARCH_COLS = (
+    "id, source, query, exclude_terms, min_price_minor, max_price_minor, category,"
+    " last_result_count, consecutive_failures, consecutive_empty"
+)
+
+
+def _search_row(r: tuple[Any, ...]) -> SearchRow:
+    spec = SearchSpec(r[1], r[2], tuple(r[3]), r[4], r[5], r[6])
+    return SearchRow(int(r[0]), spec, r[7], int(r[8]), int(r[9]))
+
+
 def get_search(conn: psycopg.Connection, search_id: int) -> SearchRow | None:
     row = _one(
         conn,
-        """SELECT id, source, query, exclude_terms, min_price_minor, max_price_minor, category,
-                  last_result_count, consecutive_failures, consecutive_empty
-             FROM discountz.search WHERE id = %s AND enabled""",
+        f"SELECT {_SEARCH_COLS} FROM discountz.search WHERE id = %s AND enabled",
         (search_id,),
     )
-    if row is None:
-        return None
-    spec = SearchSpec(row[1], row[2], tuple(row[3]), row[4], row[5], row[6])
-    return SearchRow(int(row[0]), spec, row[7], int(row[8]), int(row[9]))
+    return None if row is None else _search_row(row)
+
+
+def feed_searches(conn: psycopg.Connection, source: str) -> list[SearchRow]:
+    """Todas las búsquedas activas de un feed, vencidas o no: una lectura las atiende."""
+    rows = conn.execute(
+        f"SELECT {_SEARCH_COLS} FROM discountz.search WHERE source = %s AND enabled ORDER BY id",
+        (source,),
+    ).fetchall()
+    return [_search_row(r) for r in rows]
 
 
 def record_search_run(
     conn: psycopg.Connection,
-    search_id: int,
+    search_ids: Sequence[int],
     now: datetime,
     next_at: datetime,
     *,
@@ -1323,18 +1323,9 @@ def record_search_run(
                       THEN consecutive_empty + 1
                       ELSE 0 END,
                   last_result_count = coalesce(least(%(n)s::int, 32767), last_result_count)
-            WHERE id = %(id)s""",
-        {"now": now, "next": next_at, "n": result_count, "id": search_id},
+            WHERE id = ANY(%(ids)s)""",
+        {"now": now, "next": next_at, "n": result_count, "ids": list(search_ids)},
     )
-
-
-def max_consecutive_empty(conn: psycopg.Connection, source: str) -> int:
-    row = _one(
-        conn,
-        "SELECT coalesce(max(consecutive_empty), 0) FROM discountz.search WHERE source = %s",
-        (source,),
-    )
-    return int(_required(row)[0])
 
 
 def last_alert(conn: psycopg.Connection, listing_id: int) -> AlertRecord | None:
@@ -1444,17 +1435,37 @@ class SourceHealthRow:
     health: str
     notified_health: str
     canary_ok: bool | None
+    consecutive_empty: int  # la racha más larga entre sus búsquedas
+    window: HealthWindow
 
 
-def source_health(conn: psycopg.Connection, source: str) -> SourceHealthRow:
-    row = _required(
+def source_health(conn: psycopg.Connection, source: str, now: datetime) -> SourceHealthRow:
+    """Lo que decide la salud de una fuente, en una sola fila. La hora en curso cuenta."""
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    r = _required(
         _one(
             conn,
-            "SELECT health, notified_health, canary_ok FROM discountz.source WHERE code = %s",
-            (source,),
+            """SELECT s.health, s.notified_health, s.canary_ok,
+                      (SELECT coalesce(max(consecutive_empty), 0)
+                         FROM discountz.search WHERE source = s.code),
+                      coalesce(sum(h.requests), 0), coalesce(sum(h.ok), 0),
+                      coalesce(sum(h.soft_empty), 0), coalesce(sum(h.confirm_mismatch), 0),
+                      coalesce(sum(h.requests) FILTER (WHERE h.hour_start >= %(last6)s), 0),
+                      coalesce(sum(h.blocked) FILTER (WHERE h.hour_start >= %(last6)s), 0)
+                 FROM discountz.source s
+                 LEFT JOIN discountz.source_hourly_stat h
+                   ON h.source = s.code AND h.hour_start BETWEEN %(last24)s AND %(hour)s
+                WHERE s.code = %(source)s
+                GROUP BY s.code""",
+            {
+                "source": source,
+                "hour": hour,
+                "last24": hour - timedelta(hours=23),
+                "last6": hour - timedelta(hours=5),
+            },
         )
     )
-    return SourceHealthRow(row[0], row[1], row[2])
+    return SourceHealthRow(r[0], r[1], r[2], int(r[3]), HealthWindow(*r[4:]))
 
 
 def save_health(
@@ -1736,12 +1747,12 @@ def load_plan_input(
     now: datetime,
     budgets: Mapping[str, SourceBudget],
     events: Sequence[Event],
-    cycle: timedelta,
+    canaries: Container[str],
 ) -> PlanInput:
-    """Lee lo vencido y el estado de las fuentes activas para `plan_run`."""
-    del cycle  # el intervalo efectivo se aplica al reprogramar (next_check_at)
+    """Lee lo vencido y el estado de las fuentes activas para `plan_run`. `canaries` dice qué
+    tiendas tienen un canario configurado."""
     sources = conn.execute(
-        """SELECT code, kind, ramp_until, canary_checked_at FROM discountz.source
+        """SELECT code, kind, ramp_until, canary_checked_at, health FROM discountz.source
             WHERE enabled"""
     ).fetchall()
     enabled = [r[0] for r in sources if r[0] in budgets]
@@ -1754,16 +1765,18 @@ def load_plan_input(
         if source in budgets:
             usage[budgets[source].group] += int(total)
     breakers = {k: v for k, v in load_breakers(conn).items() if k in enabled}
+    # Con el breaker abierto el plan lo descarta todo: ni se pide (ADR 0024).
+    live = [k for k, b in breakers.items() if effective_state(b, now) != "open"]
     paused_row = _one(conn, "SELECT discovery_paused FROM discountz.bot_state WHERE id = 1")
     pending = conn.execute(
         """SELECT source, id FROM discountz.listing
             WHERE pending_confirmation_at IS NOT NULL AND source = ANY(%s)""",
-        (enabled,),
+        (live,),
     ).fetchall()
     hot = conn.execute(
         """SELECT source, id FROM discountz.listing
             WHERE hot_until > %s AND source = ANY(%s) ORDER BY hot_until DESC""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
     watches = conn.execute(
         """SELECT id, source, listing_id, status = 'pending', target_price_minor IS NOT NULL,
@@ -1771,18 +1784,26 @@ def load_plan_input(
              FROM discountz.watch
             WHERE status IN ('pending', 'active') AND next_check_at <= %s
               AND source = ANY(%s)""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
     searches = conn.execute(
         """SELECT s.id, s.source, src.kind, s.next_run_at
              FROM discountz.search s JOIN discountz.source src ON src.code = s.source
             WHERE s.enabled AND s.next_run_at <= %s AND s.source = ANY(%s)""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
-    canaries = [
-        r[0]
-        for r in sources
-        if r[0] in enabled and r[1] == "store" and (r[3] is None or now - r[3] >= CANARY_EVERY)
+    # Sin canario la corrida no lee nada: solo hace falta mientras la tienda se recupera, para
+    # cerrar su breaker y volver a calcular su salud.
+    canaries_due = [
+        code
+        for code, kind, _, checked_at, health in sources
+        if kind == "store"
+        and code in breakers
+        and (
+            checked_at is None or now - checked_at >= CANARY_EVERY
+            if code in canaries
+            else breakers[code].trips > 0 or health != "healthy"
+        )
     ]
     return PlanInput(
         budgets={k: v for k, v in budgets.items() if k in enabled},
@@ -1792,7 +1813,7 @@ def load_plan_input(
         events=tuple(events),
         discovery_paused=bool(paused_row and paused_row[0]),
         pending_confirmations=[(r[0], int(r[1])) for r in pending],
-        canaries_due=canaries,
+        canaries_due=canaries_due,
         watches=[
             WatchDue(
                 int(r[0]), r[1], r[2], bool(r[3]), bool(r[4]), r[5], budgets[r[1]].watch_interval
@@ -1872,6 +1893,36 @@ def load_catalog_states(
     return {r[0]: CatalogState(*r[1:]) for r in rows}
 
 
+def load_catalog_page(
+    conn: psycopg.Connection, source: str, seen: Sequence[tuple[str, int]], now: datetime
+) -> dict[str, CatalogState | None]:
+    """De una página leída, `(id, precio)`, solo lo que pide trabajo (ADR 0024).
+
+    `None` es un producto nuevo; el que falta está guardado y quieto: `observe` no le cambiaría
+    nada que se use. Los demás cambiaron de precio, están por fijar su «antes», se comparan con su
+    modelo o hace un día que no se marcan como vistos.
+    """
+    rows = conn.execute(
+        f"""SELECT ext, {_CAT_COLS}
+              FROM unnest(%s::text[], %s::bigint[]) AS p (ext, price)
+              LEFT JOIN discountz.catalog_item c ON c.source = %s AND c.external_id = p.ext
+             WHERE c.id IS NULL OR price_minor <> price OR model_key IS NOT NULL
+                OR reads_at_price < %s
+                OR (usual_minor IS DISTINCT FROM price_minor AND stable_since <= %s)
+                OR last_seen_at <= %s""",
+        (
+            [ext for ext, _ in seen],
+            [price for _, price in seen],
+            source,
+            MIN_READS,
+            now - STABLE_FOR,
+            now - CATALOG_SEEN_STEP,
+        ),
+        binary=True,
+    ).fetchall()
+    return {r[0]: None if r[1] is None else CatalogState(*r[1:]) for r in rows}
+
+
 def save_catalog_page(
     conn: psycopg.Connection, source: str, rows: Sequence[CatalogRow], now: datetime
 ) -> None:
@@ -1944,6 +1995,18 @@ def model_peer_prices(
     for key, ext, price in rows:
         out.setdefault(key, []).append((ext, int(price)))
     return out
+
+
+def delete_catalog_items(
+    conn: psycopg.Connection, source: str, external_ids: Collection[str]
+) -> int:
+    """Borra esas publicaciones de la fuente; devuelve cuántas estaban guardadas."""
+    if not external_ids:
+        return 0
+    return conn.execute(
+        "DELETE FROM discountz.catalog_item WHERE source = %s AND external_id = ANY(%s)",
+        (source, list(external_ids)),
+    ).rowcount
 
 
 def count_catalog_items(conn: psycopg.Connection, source: str) -> int:
@@ -2349,6 +2412,12 @@ def get_channel_cursor(conn: psycopg.Connection, code: str) -> ChannelCursor | N
         (code,),
     )
     return None if row is None else ChannelCursor(int(row[0]), row[1], int(row[2]))
+
+
+def channel_read_times(conn: psycopg.Connection) -> dict[str, datetime]:
+    """Hora de la última lectura de cada canal que ya se leyó alguna vez."""
+    rows = conn.execute("SELECT channel, updated_at FROM discountz.channel_cursor").fetchall()
+    return {r[0]: r[1] for r in rows}
 
 
 def save_channel_cursor(

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Container
+from dataclasses import replace
 from datetime import timedelta
 
 import psycopg
 import pytest
 
-from discountz.domain.health import BreakerState, HourStat
+from discountz.domain.health import BreakerState, HealthWindow, HourStat
 from discountz.domain.model import AlertKind, Maturity, SellerClass
+from discountz.domain.scheduling import PlanInput, SourceBudget
 from discountz.domain.segments import Observation, SegmentStatus, gap_h
 from discountz.infra import db as repo
 from tests.factories import offer
@@ -133,7 +135,34 @@ def test_breaker_roundtrip_and_hour_stats(db: psycopg.Connection) -> None:
     hour = T.replace(minute=0)
     repo.add_hour_stat(db, "amazon_us", hour, HourStat(3, 2, 1, 0, 0, 0))
     repo.add_hour_stat(db, "amazon_us", hour, HourStat(2, 2, 0, 0, 1, 0))
-    assert repo.load_hour_stats(db, "amazon_us", T)[-1] == HourStat(5, 4, 1, 0, 1, 0)
+    assert repo.source_health(db, "amazon_us", T).window == HealthWindow(5, 4, 1, 0, 5, 1)
+
+
+def test_source_health_sums_the_last_24_and_6_hours(db: psycopg.Connection) -> None:
+    """La hora en curso cuenta: 24 h son ella y las 23 anteriores; 6 h, ella y las 5 anteriores."""
+    hour = T.replace(minute=0, second=0, microsecond=0)
+    for back, n in ((24, 1), (23, 10), (6, 100), (5, 1_000), (0, 10_000)):
+        repo.add_hour_stat(db, "exito", hour - back * HOUR, HourStat(n, 0, n, 0, 0, 0))
+    repo.add_hour_stat(db, "jumbo", hour, HourStat(7, 7, 0, 0, 0, 0))
+    w = repo.source_health(db, "exito", hour + HOUR * 59 / 60).window
+    assert (w.requests, w.requests_6h, w.blocked_6h) == (11_110, 11_000, 11_000)
+
+
+def test_source_health_without_stats_is_zero(db: psycopg.Connection) -> None:
+    row = repo.source_health(db, "exito", T)
+    assert row.window == HealthWindow(0, 0, 0, 0, 0, 0)
+    assert (row.health, row.canary_ok, row.consecutive_empty) == ("healthy", None, 0)
+
+
+def test_source_health_takes_the_longest_empty_streak(db: psycopg.Connection) -> None:
+    repo.add_hour_stat(db, "exito", T, HourStat(2, 2, 0, 0, 0, 0))
+    repo.add_hour_stat(db, "exito", T - HOUR, HourStat(3, 3, 0, 0, 0, 0))
+    for query, empties in (("ssd 1tb", 2), ("ram ddr5", 1)):
+        search = repo.create_search(db, "exito", query, "componentes", (), None, None, T)
+        for n in (5, *[0] * empties):
+            repo.record_search_run(db, [search], T, T, result_count=n)
+    row = repo.source_health(db, "exito", T)
+    assert (row.consecutive_empty, row.window.requests) == (2, 5)
 
 
 def test_watch_and_search_crud(db: psycopg.Connection) -> None:
@@ -147,17 +176,50 @@ def test_watch_and_search_crud(db: psycopg.Connection) -> None:
     assert not repo.drop_ref(db, "p999")
 
 
-def test_load_plan_input(db: psycopg.Connection) -> None:
-    from discountz.domain.scheduling import SourceBudget
+def plan_of(db: psycopg.Connection, code: str, canaries: Container[str] = ()) -> PlanInput:
+    budget = SourceBudget(code, 2, 2, 30, 1500, HOUR, 3 * HOUR, 50)
+    return repo.load_plan_input(db, T, {code: budget}, (), canaries)
 
-    budgets = {"exito": SourceBudget("grupo_exito", 2, 2, 30, 1500, HOUR, 3 * HOUR, 50)}
+
+def test_load_plan_input(db: psycopg.Connection) -> None:
     repo.create_watch(db, "exito", "id:1", "otros", None, T - HOUR)
     state = repo.upsert_listing(db, offer(external_id="9"), "otros", URL, T)
     repo.bump_hot(db, state.id, T + HOUR)
-    inp = repo.load_plan_input(db, T, budgets, (), 5 * timedelta(minutes=1))
+    inp = plan_of(db, "exito", {"exito"})
     assert [w.pending for w in inp.watches] == [True]
     assert inp.hot_listings == [("exito", state.id)]
     assert "exito" in inp.breakers and inp.discovery_paused is False
+    assert inp.canaries_due == ["exito"]
+
+
+def test_plan_asks_nothing_of_a_source_with_the_breaker_open(db: psycopg.Connection) -> None:
+    """`plan_run` lo descarta: pedirlo en cada ciclo es egress de más. Al vencer, vuelve."""
+    repo.create_watch(db, "exito", "id:1", "otros", None, T - HOUR)
+    repo.create_search(db, "exito", "ssd 1tb", "componentes", (), None, None, T - HOUR)
+    listing = repo.upsert_listing(db, offer(external_id="9"), "otros", URL, T).id
+    repo.bump_hot(db, listing, T + HOUR)
+    repo.set_pending_confirmation(db, listing, T)
+    blocked = replace(repo.load_breakers(db)["exito"], state="open", trips=1, last_trip_at=T)
+    for open_until, expected in ((T + HOUR, 0), (T, 1)):
+        repo.save_breaker(
+            db, "exito", replace(blocked, open_until=open_until, last_trip_kind="blocked")
+        )
+        inp = plan_of(db, "exito")
+        due = (inp.watches, inp.searches, inp.hot_listings, inp.pending_confirmations)
+        assert [len(items) for items in due] == [expected] * 4
+
+
+def test_plan_skips_the_canary_of_a_store_without_one(db: psycopg.Connection) -> None:
+    """Sin canario la corrida no lee nada: solo hace falta mientras la tienda se recupera, para
+    cerrar su breaker y volver a calcular su salud."""
+    assert plan_of(db, "alkosto").canaries_due == []
+    clean = repo.load_breakers(db)["alkosto"]
+    tripped = replace(clean, trips=1, last_trip_at=T - HOUR, last_trip_kind="blocked")
+    repo.save_breaker(db, "alkosto", tripped)
+    assert plan_of(db, "alkosto").canaries_due == ["alkosto"]
+    repo.save_breaker(db, "alkosto", clean)
+    repo.save_health(db, "alkosto", "degraded", T, notified=True)
+    assert plan_of(db, "alkosto").canaries_due == ["alkosto"]
 
 
 def test_add_list_and_delete_interests(db: psycopg.Connection) -> None:

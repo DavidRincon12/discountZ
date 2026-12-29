@@ -111,15 +111,15 @@ def due_channels(
     Un canal cuyo presupuesto pide más espacio entre lecturas (`watch_interval`) espera eso.
     """
     due = []
+    read_at = db.channel_read_times(conn)
     for code, source in sources.items():
         if source.descriptor.kind != "channel" or code not in budgets:
             continue
         breaker = breakers.get(code)
         if breaker is not None and effective_state(breaker, now) == "open":
             continue
-        cursor = db.get_channel_cursor(conn, code)
         wait = max(interval, budgets[code].watch_interval)
-        if cursor is None or cursor.updated_at + wait <= now:
+        if code not in read_at or read_at[code] + wait <= now:
             due.append(code)
     return due
 

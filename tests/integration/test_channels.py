@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
+from typing import Any
 
 import psycopg
 import pytest
@@ -372,6 +373,28 @@ def test_channel_due_every_three_minutes(db: psycopg.Connection) -> None:
     assert "tg_clubgratis" not in due_channels(
         db, load_all(), budgets, {}, T, PARAMS.channel_interval
     )
+
+
+def test_channel_read_times_brings_every_cursor(db: psycopg.Connection) -> None:
+    repo.save_channel_cursor(db, "tg_cajitatech", 100, T)
+    repo.save_channel_cursor(db, "woot", 7, T + timedelta(minutes=5))
+    read = {"tg_cajitatech": T, "woot": T + timedelta(minutes=5)}
+    assert repo.channel_read_times(db) == read
+
+
+def test_due_channels_asks_the_database_once(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+    execute = db.execute
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        asked.append(args[0])
+        return execute(*args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", spy)
+    due = due_channels(db, load_all(), PARAMS.budgets, {}, T, PARAMS.channel_interval)
+    assert (len(due), len(asked)) == (9, 1)
 
 
 def test_unparsed_streak_across_reads_is_parse_error(db: psycopg.Connection) -> None:
