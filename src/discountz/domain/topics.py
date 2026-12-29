@@ -28,6 +28,7 @@ TOPIC_CODES: tuple[str, ...] = (
     "otros",
 )
 DEFAULT_TOPIC = "otros"
+ERRORS_TOPIC = "errores"
 ANY_SOURCE = "*"
 
 # Perfil de David (spec del perfil §1.1): `card` sale en tarjeta; `interest` se rastrea, pero solo

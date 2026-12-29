@@ -63,7 +63,7 @@ from discountz.domain.model import AlertKind, ListingRef, Maturity, Offer, Selle
 from discountz.domain.money import Currency, format_money
 from discountz.domain.scheduling import CrawlBudget, paced_cap
 from discountz.domain.segments import Observation, SegmentStatus, gap_h
-from discountz.domain.topics import TopicParams, assign_topic, crawl_wanted
+from discountz.domain.topics import ERRORS_TOPIC, TopicParams, assign_topic, crawl_wanted
 from discountz.infra import db
 from discountz.infra.http import CATALOG_MAX_BODY_BYTES, HttpClient, PacedClient
 from discountz.infra.log import event
@@ -99,7 +99,6 @@ DB_RECONNECT_PAUSE_S = 30.0
 TRANSIENT_CODES = frozenset({"network", "timeout", "deadline", "retries_exhausted"})
 CONFIRM_TOL_PCT = 1  # la relectura debe quedar a ±1 % del precio visto
 SAMPLE_GAP = gap_h(timedelta(hours=6))
-ERRORS_TOPIC = "errores"
 EBAY = "ebay_us"
 # Fuentes sembradas con EAN (spec de Mercado Libre §1.3).
 REFRESH_AFTER = timedelta(hours=6)  # lo seguido y leído hace menos no se relee
