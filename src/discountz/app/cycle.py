@@ -91,6 +91,7 @@ class CycleDeps:
     # Transporte sin redirecciones para las fotos de las tarjetas y el enlace real de los canales.
     photos: HttpClient | None = None
     discord: DiscordWebhook | None = None
+    discord_routes: Mapping[str, DiscordWebhook] = field(default_factory=dict)
     topics: Topics = field(default_factory=load_topics)  # tema de las ofertas de canales
     interests: InterestsConfig = field(default_factory=load_interests)
 
@@ -272,6 +273,7 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
             monotonic=deps.monotonic,
             deadline=deadline + 120,
             photos=photos,
+            routes=deps.discord_routes,
         )
     status: CycleStatus = "partial" if any(r.failed for r in runs) else "ok"
     error_code = "telegram_forbidden" if delivery.forbidden else None

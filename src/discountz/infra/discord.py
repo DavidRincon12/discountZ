@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 
 from pydantic import SecretStr
 
@@ -18,7 +19,19 @@ MAX_CONTENT = 2000
 SUPPRESS_EMBEDS = 1 << 2
 SUPPRESS_NOTIFICATIONS = 1 << 12
 _URL_RE = re.compile(r"https://discord\.com/api/webhooks/\d+/[\w-]+", re.ASCII)
+_ROUTE_RE = re.compile(r"\s*#?(\w+)\s*[=:]?\s*(https:\S+)\s*")
 _WAIT = {"wait": "true"}  # sin él, Discord no avisa si no guardó el mensaje
+
+
+def parse_routes(text: str, allowed: Collection[str]) -> tuple[dict[str, SecretStr], int]:
+    """Líneas `canal url` del secreto → webhook de cada canal, y cuántas no se entendieron."""
+    routes: dict[str, SecretStr] = {}
+    lines = [line for line in text.splitlines() if line.strip()]
+    for line in lines:
+        m = _ROUTE_RE.fullmatch(line)
+        if m and (name := m[1].lower()) in allowed and _URL_RE.fullmatch(m[2]):
+            routes[name] = SecretStr(m[2])
+    return routes, len(lines) - len(routes)
 
 
 class DiscordWebhook:

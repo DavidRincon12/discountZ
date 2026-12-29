@@ -592,12 +592,14 @@ class DiscordRow:
     silent: bool
     created_at: datetime
     card: dict[str, Any] | None
+    topic: str | None
+    dedup_key: str
 
 
 def discord_pending(conn: psycopg.Connection, limit: int, now: datetime) -> list[DiscordRow]:
     """Ofertas y resúmenes vigentes que no han salido por Discord, estén como estén en Telegram."""
     rows = conn.execute(
-        """SELECT id, body_html, reply_markup, silent, created_at, card
+        """SELECT id, body_html, reply_markup, silent, created_at, card, topic, dedup_key
              FROM discountz.outbox
             WHERE discord_at IS NULL AND purpose IN ('alert', 'digest')
               AND expires_at > %(now)s AND not_before <= %(now)s
