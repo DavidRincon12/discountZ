@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     telegram_owner_id: int
     # Canal general (solo lectura) que recibe copia de todas las ofertas; sin él no se copia.
     telegram_channel_id: int | None = None
+    # Webhook de Discord (ADR 0025): segunda salida de las ofertas; sin él no se usa.
+    discord_webhook_url: SecretStr | None = None
     healthchecks_url: SecretStr | None = None
     soft_deadline_s: Annotated[int, Field(gt=0, le=900)] = 480
     gh_run_id: int | None = None
@@ -97,6 +99,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "bestbuy_api_key",
+        "discord_webhook_url",
         "ebay_app_id",
         "telegram_channel_id",
         "ebay_cert_id",

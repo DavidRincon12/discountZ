@@ -187,6 +187,16 @@ def test_settings_load_and_hide_secrets(env: None) -> None:
     assert SECRET not in repr(s) and "CANARYPASS" not in repr(s)
 
 
+def test_discord_webhook_is_optional(env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().discord_webhook_url is None
+    monkeypatch.setenv("DISCOUNTZ_DISCORD_WEBHOOK_URL", " ")  # secreto sin definir en Actions
+    assert load_settings().discord_webhook_url is None
+    monkeypatch.setenv("DISCOUNTZ_DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/1/abc")
+    settings = load_settings()
+    assert settings.discord_webhook_url is not None
+    assert "abc" not in repr(settings)
+
+
 def test_channel_id_is_optional(env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     assert load_settings().telegram_channel_id is None
     monkeypatch.setenv("DISCOUNTZ_TELEGRAM_CHANNEL_ID", " ")  # secreto sin definir en Actions

@@ -40,6 +40,7 @@ from discountz.domain.errors import ConfigError, LeaseBusy, TelegramError
 from discountz.domain.interests import Interest
 from discountz.infra.credentials import EnvCredentials
 from discountz.infra.db import SCHEMA_VERSION, connect, schema_version
+from discountz.infra.discord import DiscordWebhook
 from discountz.infra.healthchecks import Healthchecks
 from discountz.infra.http import CATALOG_MAX_BODY_BYTES, CurlClient, HttpClient, HttpxClient
 from discountz.infra.log import configure_logging, event, install_excepthook
@@ -249,6 +250,7 @@ def _cmd_run() -> int:
     }
     api = HttpxClient("telegram")
     pics = HttpxClient("fotos")
+    hook = settings.discord_webhook_url
     health = Healthchecks(settings.healthchecks_url, api)
     holder = (
         f"gh:{settings.gh_run_id}:{settings.gh_run_attempt or 1}"
@@ -280,6 +282,7 @@ def _cmd_run() -> int:
                     healthchecks=health,
                     credentials=EnvCredentials(settings),
                     photos=pics,
+                    discord=DiscordWebhook(hook, api) if hook else None,
                     topics=topics,
                     interests=interests,
                 ),

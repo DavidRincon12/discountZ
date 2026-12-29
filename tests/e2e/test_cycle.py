@@ -31,6 +31,7 @@ from discountz.domain.money import Currency
 from discountz.domain.scheduling import plan_run
 from discountz.infra import db as repo
 from discountz.infra.db import connect
+from discountz.infra.discord import DiscordWebhook
 from discountz.infra.healthchecks import Healthchecks
 from discountz.infra.http import FakeHttp, HttpClient, HttpResponse
 from discountz.infra.log import configure_logging
@@ -275,6 +276,27 @@ def test_lost_access_turns_the_cycle_red_once_a_day(conn: psycopg.Connection) ->
     assert codes == [("telegram_forbidden",)] * 3
     assert run_cycle(deps(conn, {}, tg), T + timedelta(days=1, minutes=2)).exit_code == 0
     assert "hola" in sent(tg)  # junto al resumen del día siguiente
+
+
+def test_offers_reach_discord_while_telegram_refuses_the_bot(conn: psycopg.Connection) -> None:
+    repo.enqueue(
+        conn, "alert", "oferta", priority=2, dedup_key="oferta:1", now=T, ttl=timedelta(hours=12)
+    )
+    refused = {"ok": False, "error_code": 400, "description": "Bad Request: PEER_ID_INVALID"}
+    gone = FakeHttp(
+        {
+            **telegram().routes,
+            f"{TG}/sendMessage": jresp(refused, 400),
+            f"{TG}/sendChatAction": jresp(refused, 400),
+        }
+    )
+    url = "https://discord.com/api/webhooks/1/abc"
+    discord = FakeHttp({f"{url}?wait=true": jresp({"id": "1"})})
+    hook = DiscordWebhook(SecretStr(url), discord)
+    run_cycle(replace(deps(conn, {}, gone), discord=hook), T)
+    assert [body["content"] for _, _, body in discord.calls if body] == ["oferta"]
+    queued = conn.execute("SELECT status, attempts FROM discountz.outbox").fetchall()
+    assert queued == [("pending", 0)]  # Telegram la sigue esperando
 
 
 class Die(BaseException):

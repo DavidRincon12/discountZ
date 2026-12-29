@@ -131,6 +131,19 @@ class TelegramConflict(TelegramError):
     """409: hay un webhook activo u otro `getUpdates` en curso."""
 
 
+# Discord
+class DiscordError(DiscountzError):
+    """El webhook de Discord falló (429, 5xx o red). `str(exc)` es un código, nunca la URL."""
+
+
+class DiscordRejected(DiscordError):
+    """400 o 413: Discord no acepta ese mensaje; reintentarlo no sirve."""
+
+
+class DiscordOff(DiscordError):
+    """401, 403, 404 o URL inválida: el webhook no existe o ya no deja publicar."""
+
+
 # Infraestructura
 class InfrastructureError(DiscountzError):
     """Error de configuración, base de datos o entorno."""
