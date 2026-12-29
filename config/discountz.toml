@@ -510,7 +510,7 @@ hot_share_bp = 0
 [ebay]  # spec de eBay §2 y §3
 ship_to_zip = "33166"          # casillero en Miami: solo publicaciones que envían ahí
 items_per_partition = 75       # publicaciones mejor posicionadas por categoría de nivel 3
-max_items = 150000             # tope de publicaciones guardadas
+max_items = 150000             # tope de publicaciones guardadas; solo entra lo que toca un interés (ADR 0024)
 min_feedback_pct = 98
 min_feedback_score = 100
 interest_only = true           # en tarjeta solo lo que coincide con un interés (ADR 0023)
