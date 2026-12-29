@@ -124,8 +124,7 @@ class TelegramThreadNotFound(TelegramBadRequest):
 
 
 class TelegramForbidden(TelegramError):
-    """El bot no puede entrar al chat: expulsado (403), chat inexistente para él (400) o token
-    sin validez (401). Es de todo el chat, no de un mensaje."""
+    """403 (bot expulsado) o 401 (token sin validez): es de todo el chat, no de un mensaje."""
 
 
 class TelegramConflict(TelegramError):

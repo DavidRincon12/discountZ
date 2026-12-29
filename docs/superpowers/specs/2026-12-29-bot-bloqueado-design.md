@@ -12,7 +12,7 @@ Telegram bloqueó el bot el 2026-12-28 a las 23:32 (Bogotá). Medido en producci
 | Señal | Valor |
 |---|---|
 | `getUpdates` | sigue respondiendo: el ciclo no registra `inbox_unavailable` |
-| Enviar al grupo y `setMyCommands` del grupo | 400 (`outbox.last_error_code = 'bad_request'`) |
+| Escribir en el grupo | 400 (`outbox.last_error_code = 'bad_request'`); `setup-bot`: `Bad Request: PEER_ID_INVALID` |
 | Ciclo de las 23:46 | una tarjeta en la cola, `sent=0`, `status=ok`, `exit=0` y ni una línea de aviso |
 
 **Causa.** `infra/telegram.py::_error` reduce todo 400 a `bad_request`, que para `app/deliver.py`
@@ -33,24 +33,30 @@ pudo cambiar) ni cambiar qué canales se leen (David lo dejó igual).
 
 ## 3. Enfoques
 
-1. **Distinguir el error en el cliente** (elegido): «chat not found» (400), 401 y 403 son lo mismo
-   para quien entrega, «el bot no puede entrar al grupo». Un solo lugar y ninguna petición más.
-2. Preguntar `getChat` antes de cada entrega: no depende del texto del error, pero son 720
-   peticiones al día para algo que casi nunca pasa.
-3. Un interruptor de pausa en la BD: más estado que cuidar, y alguien tiene que acordarse de quitarlo.
+1. **Probar el grupo cuando rechaza un mensaje** (elegido): si Telegram rechaza un mensaje con formato
+   y en texto plano, el bot manda «escribiendo…» (`sendChatAction`). Si también lo rechaza, el
+   problema es el grupo; si lo acepta, es ese mensaje. No depende del texto del error y solo gasta
+   una petición cuando algo falla.
+2. Reconocer el texto del error: el primer intento buscó «chat not found», que es lo que documenta
+   Telegram, y producción contestó `PEER_ID_INVALID`. Un texto nuevo volvería a perder mensajes.
+3. Probar el grupo antes de cada entrega: 720 peticiones al día para algo que casi nunca pasa.
+4. Un interruptor de pausa en la BD: más estado que cuidar, y alguien tiene que acordarse de quitarlo.
 
 ## 4. Diseño
 
-- `infra/telegram.py::_error`: 401 → `TelegramForbidden("unauthorized")`; 400 con «chat not found» →
-  `TelegramForbidden("chat_not_found")`; 403 igual que hoy. La descripción de Telegram nunca sale
-  del cliente.
-- `app/deliver.py`: con `TelegramForbidden` devuelve a la cola **todo** lo reclamado, también el
-  mensaje que falló, y termina. El log lleva el código: `telegram_forbidden code=…`.
+- `infra/telegram.py`: `send_typing(chat_id)`; un 401 pasa a `TelegramForbidden("unauthorized")` y el
+  403 sigue igual.
+- `app/deliver.py`: con `TelegramForbidden`, o si el grupo rechaza también «escribiendo…», devuelve a
+  la cola **todo** lo reclamado, también el mensaje que falló, y termina. El log lleva el código:
+  `telegram_forbidden code=…`. Un corte de red o un 429 en la prueba no dicen nada del acceso: el
+  mensaje gasta su intento, como hoy.
 - `app/cycle.py`: `exit=1` solo si es el primer ciclo del día UTC que termina así
   (`db.run_error_since`); los demás guardan `run.error_code` y terminan en 0.
-- `setup-bot` ya imprime el código: sirve para saber desde Actions si el bot volvió.
+- `setup-bot` prueba el grupo con «escribiendo…» e imprime la respuesta de Telegram: sirve para saber
+  desde Actions si el bot volvió. El texto de Telegram solo sale ahí, nunca en los logs del ciclo.
 
 ## 5. Pruebas
 
-Cliente: los tres códigos. Entrega: la cola queda intacta y se entrega al volver el acceso. Ciclo:
-rojo una vez al día. En producción: `setup-bot` desde la rama confirma qué responde Telegram.
+Cliente: 401 y 403. Entrega: la cola queda intacta y se entrega al volver el acceso; un mensaje mal
+armado solo gasta su propio intento. Ciclo: rojo una vez al día. En producción: `setup-bot` desde la
+rama confirma qué responde Telegram.

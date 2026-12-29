@@ -289,11 +289,9 @@ def _error(status: int, body: Mapping[str, object]) -> TelegramError:
         retry = params.get("retry_after") if isinstance(params, dict) else None
         return TelegramRetryAfter(retry if isinstance(retry, int) else 1)
     if code == 400:
-        description = str(body.get("description")).lower()
-        if "message thread not found" in description:
+        description = body.get("description")
+        if isinstance(description, str) and "message thread not found" in description.lower():
             return TelegramThreadNotFound("thread_not_found")
-        if "chat not found" in description:  # así contesta con el bot bloqueado (2026-12-28)
-            return TelegramForbidden("chat_not_found")
         return TelegramBadRequest("bad_request")
     if code == 401:
         return TelegramForbidden("unauthorized")

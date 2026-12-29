@@ -584,14 +584,6 @@ def defer_outbox(conn: psycopg.Connection, outbox_id: int, not_before: datetime)
     )
 
 
-def mark_failed(conn: psycopg.Connection, outbox_id: int, error_code: str) -> None:
-    conn.execute(
-        """UPDATE discountz.outbox SET status = 'failed', last_error_code = %s,
-                  sending_since = NULL WHERE id = %s""",
-        (error_code[:60], outbox_id),
-    )
-
-
 def recover_outbox(conn: psycopg.Connection, now: datetime) -> int:
     """Lo que lleva más de 10 min en `sending` vuelve a `pending` con un intento más."""
     cur = conn.execute(

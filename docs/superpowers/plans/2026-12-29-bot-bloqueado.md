@@ -4,7 +4,7 @@
 
 **Goal:** Mientras Telegram no deje escribir al bot en el grupo, la cola se conserva y David recibe un correo al día.
 
-**Architecture:** El cliente de Telegram distingue «el bot no puede entrar al grupo» de «este mensaje está mal armado»; la entrega devuelve la cola intacta y el ciclo sale en rojo una vez al día UTC.
+**Architecture:** Si Telegram rechaza un mensaje, la entrega prueba el grupo con «escribiendo…» para distinguir «el bot no puede escribir en el grupo» de «este mensaje está mal armado»; en el primer caso devuelve la cola intacta y el ciclo sale en rojo una vez al día UTC.
 
 **Tech Stack:** Python 3.13, psycopg 3, pytest.
 
@@ -28,13 +28,13 @@
 
 **Files:** Modify `src/discountz/infra/telegram.py`, `src/discountz/domain/errors.py`. Test `tests/unit/test_telegram.py`.
 
-**Interfaces:** Produces `TelegramForbidden` con `str(exc)` en `forbidden`, `chat_not_found` o `unauthorized`.
+**Interfaces:** Produces `TelegramForbidden` con `str(exc)` en `forbidden` o `unauthorized`; `TelegramClient.send_typing(chat_id: int) -> None`; `TelegramError.detail: str`, que solo imprime `setup-bot`.
 
-- [ ] **Step 1:** prueba parametrizada `test_lost_access_maps_to_forbidden_with_its_code`: 403 → `forbidden`; 400 «Bad Request: chat not found» → `chat_not_found`; 401 «Unauthorized» → `unauthorized`.
-- [ ] **Step 2:** correrla. Expected: FAIL en los dos códigos nuevos.
-- [ ] **Step 3:** ampliar `_error`.
-- [ ] **Step 4:** correr `tests/unit/test_telegram.py`. Expected: PASS.
-- [ ] **Step 5:** commit, push y `setup-bot` desde la rama. Expected: «Telegram respondió chat_not_found».
+- [x] **Step 1:** prueba parametrizada `test_lost_access_maps_to_forbidden_with_its_code`: 403 → `forbidden`; 401 «Unauthorized» → `unauthorized`.
+- [x] **Step 2:** correrla. Expected: FAIL en el código nuevo.
+- [x] **Step 3:** ampliar `_error`.
+- [x] **Step 4:** correr `tests/unit/test_telegram.py`. Expected: PASS.
+- [x] **Step 5:** commit, push y `setup-bot` desde la rama. Se esperaba «chat not found» y contestó `bad_request`, así que `setup-bot` pasó a probar el grupo con `sendChatAction` e imprimir el texto de Telegram: `Bad Request: PEER_ID_INVALID`. Por eso la Task 2 prueba el grupo en vez de reconocer el texto.
 
 ### Task 2: La entrega devuelve la cola intacta
 
@@ -42,10 +42,10 @@
 
 **Interfaces:** Consumes Task 1. Produces `DeliveryResult.forbidden` igual que hoy.
 
-- [ ] **Step 1:** prueba `test_lost_access_keeps_the_whole_queue_until_it_returns`: dos mensajes y Telegram sin acceso → un solo envío intentado, los dos `pending` con `attempts = 0`; con acceso de nuevo, los dos `sent`.
-- [ ] **Step 2:** correrla. Expected: FAIL, el primero queda `failed`.
-- [ ] **Step 3:** `release_outbox` con `rows[i:]` y `code=` en el evento; borrar `mark_failed`.
-- [ ] **Step 4:** correr el archivo. Expected: PASS. Commit.
+- [x] **Step 1:** prueba `test_lost_access_keeps_the_whole_queue_until_it_returns` con 400 en todo, 403 y 401: dos mensajes y Telegram sin acceso → no intenta el segundo, los dos `pending` con `attempts = 0`; con acceso de nuevo, los dos `sent`. Prueba `test_malformed_message_does_not_hold_the_queue`: rechaza el primero y acepta «escribiendo…» (o contesta 429) → el primero `pending` con un intento y el segundo `sent`.
+- [x] **Step 2:** correrlas. Expected: FAIL en los tres primeros casos.
+- [x] **Step 3:** si el texto plano también falla, `_no_access` prueba el grupo; `release_outbox` con `rows[i:]` y `code=` en el evento; borrar `mark_failed`.
+- [x] **Step 4:** correr el archivo. Expected: PASS. Commit.
 
 ### Task 3: Un ciclo en rojo al día
 
@@ -53,10 +53,10 @@
 
 **Interfaces:** Produces `db.run_error_since(conn: psycopg.Connection, error_code: str, since: datetime) -> bool`.
 
-- [ ] **Step 1:** prueba `test_lost_access_turns_the_cycle_red_once_a_day`: tres ciclos con el bot fuera (T, T + 2 min, T + 1 día) → `exit_code` 1, 0, 1.
-- [ ] **Step 2:** correrla. Expected: FAIL, el segundo da 1.
-- [ ] **Step 3:** implementar `run_error_since` y usarla antes de `finish_run`.
-- [ ] **Step 4:** correr el archivo. Expected: PASS. Commit.
+- [x] **Step 1:** prueba `test_lost_access_turns_the_cycle_red_once_a_day`: tres ciclos con el bot fuera (T, T + 2 min, T + 1 día) → `exit_code` 1, 0, 1; al volver, 0.
+- [x] **Step 2:** correrla. Expected: FAIL, el segundo da 1.
+- [x] **Step 3:** implementar `run_error_since` y usarla antes de `finish_run`.
+- [x] **Step 4:** correr el archivo. Expected: PASS. Commit.
 
 ### Task 4: Documentación y verificación completa
 

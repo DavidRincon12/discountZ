@@ -218,14 +218,13 @@ def test_create_forum_topic_returns_thread_id() -> None:
     ("status", "description", "code"),
     [
         (403, "Forbidden: bot was kicked from the supergroup chat", "forbidden"),
-        (400, "Bad Request: chat not found", "chat_not_found"),
         (401, "Unauthorized", "unauthorized"),
     ],
 )
 def test_lost_access_maps_to_forbidden_with_its_code(
     status: int, description: str, code: str
 ) -> None:
-    """Con el bot bloqueado, Telegram contesta 400 y parecía un mensaje mal armado."""
+    """No es un mensaje mal armado: el bot no puede escribir en ese chat."""
     body = {"ok": False, "error_code": status, "description": description}
     tg, _ = client({f"{API}/sendMessage": resp(body, status)})
     with pytest.raises(TelegramForbidden) as info:

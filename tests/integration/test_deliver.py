@@ -342,6 +342,46 @@ def test_deliver_mirrors_only_offers_to_channel(db: psycopg.Connection) -> None:
     assert [p.get("reply_markup") for p in to_channel] == [None, None]
 
 
+def refused(description: str, status: int = 400) -> HttpResponse:
+    body = {"ok": False, "error_code": status, "description": description}
+    return HttpResponse(status, API, {}, json.dumps(body).encode(), 1)
+
+
+@pytest.mark.parametrize(
+    ("answer", "calls"),
+    [
+        (refused("Bad Request: PEER_ID_INVALID"), 3),  # lo que contestó el 2026-12-28, bloqueado
+        (refused("Forbidden: bot was kicked from the supergroup chat", 403), 1),
+        (refused("Unauthorized", 401), 1),
+    ],
+)
+def test_lost_access_keeps_the_whole_queue_until_it_returns(
+    db: psycopg.Connection, answer: HttpResponse, calls: int
+) -> None:
+    """Con el bot bloqueado, cada mensaje se perdía a los 5 ciclos: ahora espera en la cola."""
+    enqueue(db, "alert:1")
+    enqueue(db, "alert:2")
+    http = run(db, {f"{API}/sendMessage": answer, f"{API}/sendChatAction": answer})
+    assert len(http.calls) == calls  # es de todo el grupo: no prueba con el siguiente mensaje
+    query = "SELECT status, attempts FROM discountz.outbox ORDER BY id"
+    assert db.execute(query).fetchall() == [("pending", 0), ("pending", 0)]
+    run(db, {f"{API}/sendMessage": [ok(1), ok(2)]}, now=T + timedelta(hours=1))
+    assert db.execute(query).fetchall() == [("sent", 0), ("sent", 0)]
+
+
+@pytest.mark.parametrize("typing", [ok(), refused("Too Many Requests", 429)])
+def test_malformed_message_does_not_hold_the_queue(
+    db: psycopg.Connection, typing: HttpResponse
+) -> None:
+    """Si el grupo acepta al bot (o no se sabe), el rechazado gasta su intento y sigue el otro."""
+    enqueue(db, "alert:1")
+    enqueue(db, "alert:2")
+    bad = refused("Bad Request: BUTTON_URL_INVALID")
+    run(db, {f"{API}/sendMessage": [bad, bad, ok(2)], f"{API}/sendChatAction": typing})
+    rows = db.execute("SELECT status, attempts FROM discountz.outbox ORDER BY id").fetchall()
+    assert rows == [("pending", 1), ("sent", 0)]
+
+
 def test_channel_failure_does_not_touch_group_delivery(db: psycopg.Connection) -> None:
     enqueue(db, "alert:1")
     enqueue(db, "alert:2")
