@@ -194,6 +194,16 @@ def test_redelivered_update_creates_one_watch(db: psycopg.Connection) -> None:
     assert offset(db) == 5
 
 
+def test_restarted_numbering_is_followed(db: psycopg.Connection) -> None:
+    """Otro bot, o el mismo tras una semana sin mensajes, trae ids más bajos: los comandos se
+    ignoraban en silencio para siempre."""
+    run(db, [[msg(900, "/ayuda")]])
+    _, tg = run(db, [[msg(100, "/seguir https://www.exito.com/tv-55/p"), msg(101, "/lista")]])
+    assert count(db, "watch") == 1
+    assert tg.offsets == [901, 102]
+    assert offset(db) == 101
+
+
 def test_malformed_and_unknown_commands_get_a_reply(db: psycopg.Connection) -> None:
     run(db, [[msg(1, "/objetivo p1 abc"), msg(2, "hola"), msg(3, "/ayuda")]])
     texts = replies(db)

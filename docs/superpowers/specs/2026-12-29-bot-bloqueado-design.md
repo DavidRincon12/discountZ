@@ -27,6 +27,7 @@ de la cola en cada vuelta.
   y sale solo cuando vuelva el acceso. Vence con su plazo de siempre (12 h una oferta).
 - David se entera por el correo de GitHub: un ciclo en rojo al día mientras dure, no uno cada 2
   minutos.
+- Al volver, los comandos funcionan aunque Telegram haya cambiado la numeración de los mensajes.
 
 **No son metas:** otra vía de salida, otro bot, alargar el plazo de las ofertas (a las 12 h el precio
 pudo cambiar) ni cambiar qué canales se leen (David lo dejó igual).
@@ -55,8 +56,15 @@ pudo cambiar) ni cambiar qué canales se leen (David lo dejó igual).
 - `setup-bot` prueba el grupo con «escribiendo…» e imprime la respuesta de Telegram: sirve para saber
   desde Actions si el bot volvió. El texto de Telegram solo sale ahí, nunca en los logs del ciclo.
 
+- `app/inbox.py`: `bot_state.telegram_offset` solo avanza, pero Telegram puede volver a numerar tras
+  una semana sin mensajes y otro bot trae su propia numeración. Si llegan ids más de 10 por debajo
+  del pedido (`RESTART_GAP`, el margen del servidor de Telegram), se sigue la numeración nueva
+  (`db.restart_offset`, aviso `offset_restarted` en el log). Sin esto, los comandos se ignoraban para
+  siempre y el ciclo releía los mismos 20 segundos.
+
 ## 5. Pruebas
 
 Cliente: 401 y 403. Entrega: la cola queda intacta y se entrega al volver el acceso; un mensaje mal
-armado solo gasta su propio intento. Ciclo: rojo una vez al día. En producción: `setup-bot` desde la
+armado solo gasta su propio intento. Bandeja: una numeración menor se aplica y no se relee; una
+reentrega del mismo mensaje sigue sin efecto. Ciclo: rojo una vez al día. En producción: `setup-bot` desde la
 rama confirma qué responde Telegram.

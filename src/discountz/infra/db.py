@@ -910,6 +910,11 @@ def advance_offset(conn: psycopg.Connection, update_id: int) -> bool:
     return cur.rowcount == 1
 
 
+def restart_offset(conn: psycopg.Connection, update_id: int) -> None:
+    """Sigue una numeración nueva, aunque sea menor (ver `app/inbox.py`)."""
+    conn.execute("UPDATE discountz.bot_state SET telegram_offset = %s WHERE id = 1", (update_id,))
+
+
 def set_watch_reply_to(conn: psycopg.Connection, watch_id: int, message_id: int) -> None:
     """Mensaje de David al que responderá el ciclo tras la primera lectura."""
     conn.execute(

@@ -58,7 +58,18 @@
 - [x] **Step 3:** implementar `run_error_since` y usarla antes de `finish_run`.
 - [x] **Step 4:** correr el archivo. Expected: PASS. Commit.
 
-### Task 4: Documentación y verificación completa
+### Task 4: Sigue una numeración nueva de los mensajes
+
+**Files:** Modify `src/discountz/app/inbox.py`, `src/discountz/infra/db.py`. Test `tests/integration/test_inbox.py`.
+
+**Interfaces:** Produces `db.restart_offset(conn: psycopg.Connection, update_id: int) -> None`; `RESTART_GAP = 10` en `app/inbox.py`.
+
+- [x] **Step 1:** prueba `test_restarted_numbering_is_followed`: con el offset en 900 llegan los ids 100 y 101 → el `/seguir` crea su seguimiento, la lectura siguiente pide desde 102 y el offset queda en 101.
+- [x] **Step 2:** correrla. Expected: FAIL, ningún seguimiento.
+- [x] **Step 3:** si el primer id del lote queda más de `RESTART_GAP` por debajo del pedido, `restart_offset` y aviso `offset_restarted`.
+- [x] **Step 4:** correr el archivo. Expected: PASS, también `test_redelivered_update_creates_one_watch`. Commit.
+
+### Task 5: Documentación y verificación completa
 
 **Files:** Modify `CLAUDE.md`, `README.md`, `docs/estado.md`.
 
