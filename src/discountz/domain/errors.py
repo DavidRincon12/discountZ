@@ -104,6 +104,8 @@ class CredentialUnavailable(SourceError):
 class TelegramError(DiscountzError):
     """Error al hablar con la API de Telegram. `str(exc)` es un código, nunca la descripción."""
 
+    detail = ""  # método y descripción de Telegram: solo los imprime `setup-bot`, nunca el log
+
 
 class TelegramRetryAfter(TelegramError):
     """429: Telegram pide esperar `retry_after` segundos."""

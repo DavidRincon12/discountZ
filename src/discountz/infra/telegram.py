@@ -228,6 +228,10 @@ class TelegramClient:
         }
         self._call("setMyCommands", payload)
 
+    def send_typing(self, chat_id: int) -> None:
+        """«Escribiendo…» en el chat: prueba si el bot puede escribir ahí sin dejar un mensaje."""
+        self._call("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+
     def edit_message(
         self, chat_id: int, message_id: int, html: str, reply_markup: Mapping[str, Any] | None
     ) -> None:
@@ -272,7 +276,9 @@ class TelegramClient:
             raise TelegramError("bad_response")
         if body.get("ok") is True and resp.status < 400:
             return body.get("result")
-        raise _error(resp.status, body)
+        error = _error(resp.status, body)
+        error.detail = f"{method}: {body.get('description')}"
+        raise error
 
 
 def _error(status: int, body: Mapping[str, object]) -> TelegramError:

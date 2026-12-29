@@ -217,9 +217,10 @@ def _cmd_setup_bot() -> int:
     try:
         telegram = TelegramClient(settings.telegram_bot_token, api)
         telegram.delete_webhook()
+        telegram.send_typing(settings.telegram_chat_id)
         telegram.set_my_commands(settings.telegram_chat_id, BOT_MENU)
     except TelegramError as exc:
-        print(f"setup-bot: Telegram respondió {exc}", file=sys.stderr)
+        print(f"setup-bot: Telegram respondió {exc} ({exc.detail})", file=sys.stderr)
         return EXIT_CONFIG
     finally:
         api.close()

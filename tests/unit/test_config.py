@@ -22,7 +22,7 @@ from discountz.config import (
     load_settings,
     load_topics,
 )
-from discountz.domain.errors import ConfigError
+from discountz.domain.errors import ConfigError, TelegramBadRequest
 from discountz.domain.interests import interest_key
 from discountz.domain.merit import compile_brand, compile_phrase
 from discountz.domain.money import Currency
@@ -402,12 +402,37 @@ def test_setup_bot_sets_the_menu_for_the_group(env: None, monkeypatch: pytest.Mo
         def delete_webhook(self) -> None:
             calls.append(("deleteWebhook", None))
 
+        def send_typing(self, chat_id: int) -> None:
+            calls.append(("sendChatAction", chat_id))
+
         def set_my_commands(self, chat_id: int, commands: object) -> None:
             calls.append(("setMyCommands", chat_id))
 
     monkeypatch.setattr("discountz.__main__.TelegramClient", FakeTelegram)
     assert main(["setup-bot"]) == 0
-    assert calls == [("deleteWebhook", None), ("setMyCommands", 42)]
+    assert calls == [("deleteWebhook", None), ("sendChatAction", 42), ("setMyCommands", 42)]
+
+
+def test_setup_bot_says_why_telegram_refuses_the_group(
+    env: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """El 2026-12-28 solo decía `bad_request`: no se sabía si era el bot, el grupo o el menú."""
+
+    class BlockedTelegram:
+        def __init__(self, token: object, http: object) -> None:
+            pass
+
+        def delete_webhook(self) -> None:
+            pass
+
+        def send_typing(self, chat_id: int) -> None:
+            exc = TelegramBadRequest("bad_request")
+            exc.detail = "sendChatAction: Bad Request: BOT_FROZEN"
+            raise exc
+
+    monkeypatch.setattr("discountz.__main__.TelegramClient", BlockedTelegram)
+    assert main(["setup-bot"]) == 2
+    assert "bad_request (sendChatAction: Bad Request: BOT_FROZEN)" in capsys.readouterr().err
 
 
 def test_setup_bot_without_settings_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
