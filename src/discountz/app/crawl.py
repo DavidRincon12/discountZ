@@ -587,15 +587,18 @@ class _Run:
         if not items:
             return
         self.pages += 1
+        self.items += len(items)
         params = self.deps.topics.params
-        states = db.load_catalog_states(self.conn, self.code, [o.external_id for o in items])
-        items = self.within_cap(items, states)
+        read = [(o.external_id, o.price.minor) for o in items]
+        states = db.load_catalog_page(self.conn, self.code, read, self.now)
+        # Lo guardado que no cambió no está en `states`: ni se trabaja ni se escribe (ADR 0024).
+        items = self.within_cap([o for o in items if o.external_id in states], states)
         peers = self.model_peers(items)
         rows: dict[str, db.CatalogRow] = {}
         found: list[_Found] = []
         for o in items:
             topic = self.topic_of(o, topics)
-            prev = states.get(o.external_id)
+            prev = states[o.external_id]
             hit = match_interest(o.title or "", self.deps.interests)
             interest = hit.name if hit is not None else None
             glob = self.deps.params.glob
@@ -606,7 +609,6 @@ class _Run:
             rows[o.external_id] = db.CatalogRow(
                 o.external_id, o.ean, topic, currency, state, o.model_key
             )
-            self.items += 1
             self.changes += int(changed)
             if is_service_title(o.title):  # garantías y servicios no son ofertas
                 continue
@@ -622,7 +624,7 @@ class _Run:
         # bloqueo o corte, la próxima lectura lo vuelve a detectar (revisión final, hallazgo 2).
         real = {f.obs.external_id: rows[f.obs.external_id] for f in fresh}
         for ext, row in real.items():
-            prev = states.get(ext)
+            prev = states[ext]
             if prev is not None:
                 rows[ext] = replace(row, state=prev)
         db.save_catalog_page(self.conn, self.code, list(rows.values()), self.now)
@@ -647,7 +649,7 @@ class _Run:
         return assign_topic(self.deps.topics.rules, self.code, o.category_path)
 
     def within_cap(
-        self, items: Sequence[CatalogObservation], states: Mapping[str, CatalogState]
+        self, items: Sequence[CatalogObservation], states: Mapping[str, CatalogState | None]
     ) -> Sequence[CatalogObservation]:
         """Con el tope alcanzado solo se actualizan las publicaciones ya guardadas.
 
@@ -659,8 +661,8 @@ class _Run:
         if self.stored is None:
             self.stored = db.count_catalog_items(self.conn, self.code)
         if self.stored >= cap:
-            return [o for o in items if o.external_id in states]
-        self.stored += sum(1 for o in items if o.external_id not in states)
+            return [o for o in items if states[o.external_id] is not None]
+        self.stored += sum(1 for o in items if states[o.external_id] is None)
         return items
 
     def model_peers(self, items: Sequence[CatalogObservation]) -> dict[str, list[tuple[str, int]]]:

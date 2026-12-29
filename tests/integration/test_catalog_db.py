@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import product
@@ -120,6 +121,35 @@ def test_page_brings_only_what_the_rule_would_move(db: psycopg.Connection) -> No
     assert set(page) == expected
     assert page == repo.load_catalog_states(db, "exito", sorted(expected))
     assert 0 < len(expected) < len(seen)
+
+
+def test_filtered_reads_find_the_same_drops(db: psycopg.Connection) -> None:
+    """Un mes de precios al azar: leer solo lo que pide trabajo detecta las mismas bajadas, en el
+    mismo momento y contra el mismo «antes», que aplicar todas las lecturas."""
+    topic, glob, rnd = spec_profile().params["tecnologia"], load_params().glob, random.Random(7)
+    prices = {str(1000 + i): 199_900 for i in range(40)}
+    every: dict[str, CatalogState] = {}
+    now, drops = T, 0
+    for _ in range(60):
+        now += timedelta(hours=rnd.randint(1, 23))
+        for ext in prices:
+            if rnd.random() < 0.15:
+                prices[ext] = rnd.choice((219_900, 199_900, 169_900, 139_900, 99_900))
+        page = repo.load_catalog_page(db, "exito", list(prices.items()), now)
+        rows = []
+        for ext, price in prices.items():
+            o = CatalogObservation(
+                ext, Money(price, Currency.COP), "/", None, SellerClass.FIRST_PARTY
+            )
+            every[ext], expected, _ = observe(every.get(ext), o, now, topic, glob)
+            found = None
+            if ext in page:
+                state_, found, _ = observe(page[ext], o, now, topic, glob)
+                rows.append(CatalogRow(ext, None, "tecnologia", "COP", state_))
+            assert found == expected
+            drops += found is not None
+        repo.save_catalog_page(db, "exito", rows, now)
+    assert drops > 20
 
 
 def test_page_marks_new_products_with_none(db: psycopg.Connection) -> None:

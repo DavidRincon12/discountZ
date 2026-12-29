@@ -755,6 +755,37 @@ def test_crawl_enqueues_card_with_topic(db: psycopg.Connection) -> None:
     assert (s.last_alert_at, s.last_alert_minor) == (T, 119_900)
 
 
+def test_crawl_leaves_what_did_not_change_alone(db: psycopg.Connection) -> None:
+    """Un producto quieto ni vuelve de la BD ni se escribe; una vez al día se marca como visto."""
+    seed_history(db, "123", 199_900)  # 20 lecturas y visto hace una hora
+    src = FakeCatalog({"C:/1/": [[obs("123", 199_900)]]})
+
+    def stored() -> tuple[int, datetime] | None:
+        query = "SELECT reads_at_price, last_seen_at FROM discountz.catalog_item"
+        return db.execute(query).fetchone()
+
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T, minutes=60).items == 1  # leído sí está
+    assert stored() == (20, T - timedelta(hours=1))
+    d, _ = deps(db, src, Clock())
+    run_crawl(d, T + timedelta(days=1), minutes=60)
+    assert stored() == (21, T + timedelta(days=1))
+
+
+def test_drop_after_quiet_reads_still_alerts(db: psycopg.Connection) -> None:
+    seed_history(db, "123", 199_900)
+    src = FakeCatalog({"C:/1/": [[obs("123", 199_900)]]}, offers={"123": offer("123", 119_900)})
+    for hour in range(3):
+        d, _ = deps(db, src, Clock())
+        assert run_crawl(d, T + timedelta(hours=hour), minutes=60).alerts == 0
+    src.pages["C:/1/"] = [[obs("123", 119_900)]]
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T + timedelta(hours=3), minutes=60).alerts == 1
+    (row,) = repo.claim_outbox(db, 10, T + timedelta(hours=3))
+    assert row.card is not None
+    assert (row.card["usual_minor"], row.card["price_minor"]) == (199_900, 119_900)
+
+
 def test_drop_in_a_non_card_topic_is_not_confirmed(
     db: psycopg.Connection, caplog: pytest.LogCaptureFixture
 ) -> None:
