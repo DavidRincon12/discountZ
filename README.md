@@ -245,6 +245,16 @@ Un interés (paso 18) salta todo menos lo primero. Lo que se queda por fuera no 
 
 El grupo tampoco recibe ya los «Siguiendo p…» de los seguimientos automáticos, y una fuente avisa cuando se cae o se recupera, no cada vez que cambia de falla.
 
+### 24. Ofertas también por Discord
+
+Opcional: un canal de Discord que recibe cada oferta y el resumen de la noche con su tarjeta y sus enlaces, aunque Telegram no deje escribir al bot. No tiene comandos ni botones, y los avisos del sistema siguen solo en Telegram.
+
+1. **Webhook.** En Discord, en el canal donde quieres las ofertas: *Editar canal → Integraciones → Webhooks → Nuevo webhook* y *Copiar URL de webhook*. Trátala como una contraseña: quien la tenga puede publicar en el canal.
+2. **Secreto.** En *Settings → Secrets and variables → Actions* crea `DISCORD_WEBHOOK_URL` con esa URL.
+3. **Migración `0022`.** Justo después de fusionar: *Actions → migrate → Run workflow* con `to = head`. Mientras no corra, el ciclo se salta con aviso.
+
+La primera vez llegan también las ofertas vigentes de las últimas 12 horas, 15 por ciclo. Si el log del ciclo dice `discord_off`, el webhook se borró o la URL está mal copiada: crea otro y actualiza el secreto. Con `discord_failed` se reintenta solo en el ciclo siguiente. Para apagarlo, borra el secreto.
+
 ### Si algo falla
 
 - Sin resumen diario de las 08:00: revisa *Actions → cycle* (workflows desactivados, secreto caducado o Supabase pausado).
