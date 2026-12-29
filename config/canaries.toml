@@ -1,11 +1,19 @@
 # Canarios (spec §4.7): 1-2 productos GENÉRICOS por tienda y un rango amplio (±60 %).
-# Se leen una vez al día; un precio fuera de rango marca la fuente como `broken`.
+# Se leen una vez al día; un precio fuera de rango marca la fuente como `broken`. Uno agotado o
+# retirado no la rompe (`canary status=stale` en el log), pero ya no vigila: hay que cambiarlo.
+# Mejor un básico que siempre hay que un producto de temporada.
 
 [[exito]]
-external_id = "102058783"
-title = "SSD Samsung 980 Pro 1 TB"
-min_minor = 396805
-max_minor = 1587220
+external_id = "730954"
+title = "Arroz Diana 1 kg"
+min_minor = 2512
+max_minor = 10048
+
+[[exito]]
+external_id = "3452376"
+title = "Aceite de girasol Premier 900 ml"
+min_minor = 8100
+max_minor = 32400
 
 [[carulla]]
 external_id = "715872"
@@ -32,10 +40,16 @@ min_minor = 1239960
 max_minor = 4959840
 
 [[pepeganga]]
-external_id = "325550"
-title = "LEGO Casco Lewis Hamilton"
-min_minor = 179960
-max_minor = 719840
+external_id = "174762"
+title = "Cafetera Nespresso Essenza Mini"
+min_minor = 171960
+max_minor = 687840
+
+[[pepeganga]]
+external_id = "304093"
+title = "Diadema gamer RGB Xtrike Me"
+min_minor = 19960
+max_minor = 79840
 
 [[amazon_us]]
 external_id = "B0BHJF2VRN"

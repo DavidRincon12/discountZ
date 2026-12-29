@@ -13,6 +13,7 @@ import psycopg
 
 from discountz.app.render import DailyView, local, render_daily, short_date
 from discountz.config import AppParams
+from discountz.domain.community import REPEAT_WINDOW
 from discountz.infra import db
 
 MB = 1024 * 1024
@@ -23,7 +24,7 @@ SEGMENT_KEEP = timedelta(days=400)
 GLITCH_RECLASS = timedelta(days=7)
 CATALOG_UNSEEN = timedelta(days=30)
 CATALOG_UNSEEN_TIGHT = timedelta(days=14)  # desde PRUNE_BYTES
-CHANNEL_POSTS_KEEP = timedelta(days=7)  # ventana de duplicados (24 h) más margen para el resumen
+CHANNEL_POSTS_KEEP = REPEAT_WINDOW + timedelta(days=1)  # lo borra una vez al día
 OFFER_LOG_KEEP = timedelta(days=7)  # tope del día, promociones de 24 h y resumen de la noche
 EAN_LOOKUP_KEEP = timedelta(days=30)  # un EAN buscado no se repite en ese plazo (ADR 0018)
 MAINTENANCE_AT = time(3, 0)

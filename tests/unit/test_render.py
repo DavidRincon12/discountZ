@@ -633,6 +633,13 @@ def test_channel_deal_says_casillero_only_when_the_post_does() -> None:
     assert CASILLERO in render_channel_deal(_channel_post(**SLICKDEALS), "tecnologia").html
 
 
+def test_channel_deal_says_what_the_price_depends_on() -> None:
+    post = _channel_post(**CHANNEL_COP | {"note": "Pagando con tarjeta A&B"})
+    lines = render_channel_deal(post, "electro").html.split("\n")
+    assert lines[lines.index("<b>$4.499.910</b>") + 1] == "⚠️ Pagando con tarjeta A&amp;B"
+    assert held_channel_line(post).endswith(" · Pagando con tarjeta A&amp;B")
+
+
 # ───────────── Ofertas de feeds sin verificar (DealNews y Slickdeals Amazon)
 
 DEALNEWS_URL = (

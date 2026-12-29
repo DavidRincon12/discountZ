@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from discountz.app.render import SOURCE_NAMES
 from discountz.domain.model import AlertKind
 from discountz.domain.money import Currency, Money
 from discountz.infra.card import (
@@ -18,6 +19,7 @@ from discountz.infra.card import (
     render_card,
     validate_photo,
 )
+from discountz.sources.registry import load_all
 
 GOLDEN = Path(__file__).parent.parent / "golden"
 C01 = CardData(
@@ -226,6 +228,13 @@ def test_model_low_card_draws_label_and_note() -> None:
 
 def test_ebay_has_its_own_color() -> None:
     assert STORE_COLORS["ebay_us"] == "#0064D2"
+
+
+def test_every_source_with_cards_has_a_name_and_a_color() -> None:
+    """Alkosto, Homecenter, Falabella y Mercado Libre salían en minúsculas y en gris."""
+    codes = set(load_all())
+    assert codes - set(SOURCE_NAMES) == set()
+    assert codes - set(STORE_COLORS) == {"slickdeals"}  # sus leads salen con la tienda
 
 
 def test_new_vtex_stores_have_their_own_colors() -> None:

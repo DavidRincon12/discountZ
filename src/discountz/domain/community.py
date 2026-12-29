@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from types import MappingProxyType
 from typing import Protocol
@@ -18,7 +18,10 @@ from discountz.domain.money import Money
 from discountz.domain.topics import DEFAULT_TOPIC
 from discountz.domain.urls import SafeUrl
 
+DUPLICATE_WINDOW = timedelta(hours=24)
+REPEAT_WINDOW = timedelta(days=7)
 DUPLICATE_PRICE_TOL_PCT = 10
+REPEAT_MIN_DROP_PCT = 3  # pasado el día, la misma oferta es noticia si baja más que esto
 DUPLICATE_MIN_JACCARD = 0.5
 _MIN_TOKEN_LEN = 3
 
@@ -39,6 +42,8 @@ class ChannelPost:
     # Se compra por casillero: la fuente es de EE. UU. o la publicación lo dice. Lo de Amazon
     # en los canales de Telegram suele enviar directo a Colombia (David, 2026-10-22).
     casillero: bool = False
+    note: str | None = None  # de qué depende el precio («Pagando con Daviplata») o si es usado
+    local: bool = False  # en pesos, de una tienda de Colombia
 
 
 # Pesos del tema (spec de canales §4.2): cada hashtag (lo escoge quien publica) pesa como el
@@ -67,6 +72,8 @@ class RecentLike(Protocol):
     def currency(self) -> str: ...
     @property
     def coupon(self) -> str | None: ...
+    @property
+    def seen_at(self) -> datetime: ...
 
 
 def title_tokens(title: str) -> frozenset[str]:
@@ -79,18 +86,24 @@ def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / len(union) if union else 0.0
 
 
-def find_duplicate(post: ChannelPost, recent: Sequence[RecentLike]) -> str | None:
-    """Clave de la primera publicación reciente que es la misma oferta (§4.1), o `None`."""
+def find_duplicate(post: ChannelPost, recent: Sequence[RecentLike], now: datetime) -> str | None:
+    """Clave de la primera publicación de `recent` que es la misma oferta (§4.1), o `None`.
+
+    En 24 h, el mismo cupón o un título parecido a ± 10 %; después (`REPEAT_WINDOW`), solo el
+    título y mientras no baje más de 3 %: la que se repite toda la semana no es noticia.
+    """
     coupon = post.coupon.casefold() if post.coupon else None
     tokens = title_tokens(post.title)
     for r in recent:
         # Un cupón puede valer para muchos productos: solo cuenta con la misma moneda y precio.
         if r.currency != post.price.currency.value:
             continue
-        diff = abs(post.price.minor - r.price_minor) * 100
-        if diff > DUPLICATE_PRICE_TOL_PCT * r.price_minor:
+        same_day = now - r.seen_at <= DUPLICATE_WINDOW
+        drop = DUPLICATE_PRICE_TOL_PCT if same_day else REPEAT_MIN_DROP_PCT
+        low, high = (100 - drop) * r.price_minor, (100 + DUPLICATE_PRICE_TOL_PCT) * r.price_minor
+        if not low <= 100 * post.price.minor <= high:
             continue
-        if coupon and r.coupon and r.coupon.casefold() == coupon:
+        if same_day and coupon and r.coupon and r.coupon.casefold() == coupon:
             return r.key
         if _jaccard(tokens, title_tokens(r.title_norm)) >= DUPLICATE_MIN_JACCARD:
             return r.key

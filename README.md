@@ -106,7 +106,7 @@ Se hace después de fusionar el PR del rastreo. Las alertas pasan del chat priva
    - Cambia `TELEGRAM_CHAT_ID` por el id del grupo (`-100…`). `TELEGRAM_OWNER_ID` no cambia: solo tú puedes dar comandos, ahora desde el grupo.
    - Crea `BESTBUY_API_KEY` con tu clave de [developer.bestbuy.com](https://developer.bestbuy.com/) (*Get API Key*, gratis).
    - Cuando Walmart apruebe tu acceso a la API de afiliados ([walmart.io](https://walmart.io/)): crea `WALMART_CONSUMER_ID`, `WALMART_KEY_VERSION`, `WALMART_PRIVATE_KEY` (el PEM completo) y `WALMART_PUBLISHER_ID`. Van los cuatro o ninguno.
-6. **Temas.** En el grupo escribe `/temas`. En el ciclo siguiente el bot crea los 14 temas y responde en *General* con la lista. Es idempotente: si borras un tema, vuelve a escribir `/temas`.
+6. **Temas (opcional).** Vienen apagados: todo llega a un solo chat. Para separar las ofertas por categoría, pon `forum_topics = true` en `[telegram]` de `config/discountz.toml`, fusiona y escribe `/temas` en el grupo. En el ciclo siguiente el bot crea los 14 temas y responde en *General* con la lista. Es idempotente: si borras un tema, vuelve a escribir `/temas`.
 7. **Best Buy.** En el grupo: `/fuente on bestbuy_us`.
 8. **Encender el rastreo.** En *Settings → Secrets and variables → Actions → Variables* crea **`DISCOUNTZ_RASTREO`** con valor `true` y lanza *Actions → crawl → Run workflow* una vez.
 9. **Disparo horario.** En cron-job.org crea un segundo trabajo **cada hora**, igual al del paso 7 pero con la URL
@@ -122,7 +122,7 @@ El ciclo de 5 minutos lee también los canales públicos [DescuentosTech](https:
 1. **Migraciones `0003` y `0006`.** Justo después de fusionar: *Actions → migrate → Run workflow* con `to = head` (la `0006` agrega DescuentosHome y OFERTU).
 2. **Nada más.** La primera lectura de cada canal solo marca el punto de partida: no reenvía ofertas viejas. Desde la siguiente, cada oferta nueva llega como tarjeta con foto al tema de su categoría, con la etiqueta «📣 Visto en <canal> · sin verificar» y los botones «Ver oferta» y «Ver en el canal».
 
-Los precios de los canales no se comparan con el histórico propio: por eso dicen «sin verificar». Si la misma oferta sale en dos canales en menos de 24 h (mismo cupón, o título parecido con precio a ±10 %), llega una sola vez. De OFERTU solo llegan los posts con código de descuento: los demás son catálogo de Amazon sin precio anterior. Para apagar un canal: `/fuente off tg_descuentostech` (o `tg_descuentoshome`, `tg_clubgratis`, `tg_cajitatech`, `tg_ofertu`). El resumen diario suma la línea «Canales: N ofertas (M repetidas)».
+Los precios de los canales no se comparan con el histórico propio: por eso dicen «sin verificar». Si la misma oferta sale en dos canales en menos de 24 h (mismo cupón, o título parecido con precio a ±10 %), o vuelve en 7 días sin bajar de precio, llega una sola vez. De OFERTU solo llegan los posts con código de descuento: los demás son catálogo de Amazon sin precio anterior. Para apagar un canal: `/fuente off tg_descuentostech` (o `tg_descuentoshome`, `tg_clubgratis`, `tg_cajitatech`, `tg_ofertu`). El resumen diario suma la línea «Canales: N ofertas (M repetidas)».
 
 ### 11. Ofertas de Amazon de DealNews y Slickdeals
 
@@ -168,8 +168,8 @@ Las dos están en VTEX, como Éxito y Olímpica, y se leen igual (sin secretos n
 
 Desde el 22 de octubre de 2026 llegan menos ofertas y mejores (ADR 0012):
 
-- **Rastreo de tiendas y eBay.** El «antes» cuesta al menos 100.000 COP o US$10 y el ahorro es de al menos 30.000 COP o US$5. Mercado no alerta. Un «error de precio» necesita los mismos 3 días de historia y solo vale para productos de la tienda, no del marketplace.
-- **Casillero.** «🇺🇸 Compra por casillero» sale siempre en eBay, Slickdeals, DealNews, 9to5Toys y Woot, y en los canales de Telegram solo si la publicación lo dice: lo de Amazon en esos canales suele enviar directo a Colombia. Lo que llega por casillero con precio menor a US$10, o de mercado, no se envía; lo que envía directo no tiene ese filtro.
+- **Rastreo de tiendas y eBay.** El «antes» cuesta al menos 100.000 COP o US$10 y el ahorro es de al menos 30.000 COP o US$5. Mercado no alerta. El precio debe ser menor que los ya vistos en 90 días; un «error de precio» necesita además 14 días de historia y que lo venda la tienda, no el marketplace. La misma rebaja no se repite en 30 días, salvo que baje 3 % más.
+- **Casillero.** «🇺🇸 Compra por casillero» sale siempre en eBay, Slickdeals, DealNews, 9to5Toys y Woot, y en los canales de Telegram solo si la publicación lo dice: lo de Amazon en esos canales suele enviar directo a Colombia. El filtro de lo que llega por canales está en el paso 23.
 - **Tope diario.** Cada fuente manda en tarjeta sus primeras 50 ofertas del día (hora de Bogotá); los errores de precio no cuentan. En las tiendas, las demás tallas o colores de una misma promoción (mismo tema y descuento a ±0,5 % en 24 h) tampoco salen en tarjeta. Lo demás llega a las 21:00 en el «Resumen de la noche», una línea por oferta, por fuente y de mayor a menor ahorro.
 
 1. **Migración `0010`.** Justo después de fusionar: *Actions → migrate → Run workflow* con `to = head` y apruébala. Mientras no corra, el ciclo y el rastreo se saltan con aviso.
@@ -188,7 +188,7 @@ Desde el 22 de octubre de 2026 cada tema tiene un modo (ADR 0013), en `mode` de 
 
 ### 18. Intereses
 
-Un interés es una lista de frases, en español y en inglés. Si una aparece en el título de una oferta (palabras seguidas, sin importar mayúsculas, tildes ni plural) antes de «para», «con», «sin», «for», «with» o «compatible» («Mochila para portátil» es un morral, no un portátil), la oferta llega en tarjeta con la línea «🎯 nombre del interés» aunque su tema esté en «solo por interés», aunque la fuente ya haya enviado sus 8 tarjetas del día y sin los mínimos de precio y de ahorro. Sigue exigiendo un descuento real contra el histórico. Llegan hasta 3 tarjetas por interés al día; después, lo que igual llegaría sin el interés usa el cupo de la fuente y lo demás va al resumen de las 21:00.
+Un interés es una lista de frases, en español y en inglés. Si una aparece en el título de una oferta (palabras seguidas, sin importar mayúsculas, tildes ni plural) antes de «para», «con», «sin», «for», «with» o «compatible» («Mochila para portátil» es un morral, no un portátil), la oferta llega en tarjeta con la línea «🎯 nombre del interés» aunque su tema esté en «solo por interés», aunque la fuente ya haya enviado sus 50 tarjetas del día y sin los mínimos de precio y de ahorro. Sigue exigiendo un descuento real contra el histórico. Llegan hasta 3 tarjetas por interés al día; después, lo que igual llegaría sin el interés usa el cupo de la fuente y lo demás va al resumen de las 21:00.
 
 1. **Al fusionar.** *Actions → migrate → Run workflow* con `to = head` (esquema 12) y luego *Actions → setup-bot*, para ver `/interes` en el menú. Mientras no migres, el ciclo avisa que hay una migración pendiente y no procesa.
 2. **La lista base.** 55 intereses de tecnología, herramientas, papelería, ropa, hogar y deportes en `config/interests.toml`. Se cambian con un PR; `check-config` revisa el archivo.
@@ -226,10 +226,30 @@ Mercado Libre se lee por su API oficial, con la app de solo lectura que creaste 
 2. **Migración `0017`.** Justo después de fusionar y antes del primer rastreo de `mercadolibre`: *Actions → migrate → Run workflow* con `to = head` y apruébala.
 3. Nada más: el job `crawl` ya trae `mercadolibre` en su matriz (hasta 2.000 peticiones por corrida y 20 mil al día, la mayor parte para releer). Un producto recién hallado necesita 3 días de historia antes de su primera tarjeta. No tiene `/buscar`; `/seguir` acepta los enlaces de producto (`…/p/MCO…`), no los de `articulo.mercadolibre.com.co`. Si suspenden la app o la API bloquea, se apaga con `/fuente off mercadolibre`.
 
+### 23. Menos basura
+
+Desde diciembre de 2026 una oferta de canal o de feed pasa por una regla de mérito antes de llegar (ADR 0023). Se queda por fuera, en este orden:
+
+1. Lo que no se puede comprar desde Colombia: suscripciones de Amazon, cuentas o tiendas escogidas, tarjetas regalo, celulares atados a un operador.
+2. Lo de un tema apagado o solo por interés (paso 17).
+3. Lo barato: menos de US$10 o $40.000 en tecnología y libros, y menos de US$15 o $60.000 en lo demás.
+4. Lo de niños y bebés, la ropa íntima, las fiestas y las licencias de reventa.
+5. Lo que no es de una marca conocida, salvo que lo venda una tienda de Colombia en pesos.
+6. La cuarta oferta del día de la misma marca y tema.
+
+Un interés (paso 18) salta todo menos lo primero. Lo que se queda por fuera no va al resumen de la noche. En las tiendas y eBay, eBay solo llega con un interés y desde US$50.
+
+1. **Nada que correr.** No hay migración.
+2. **Ajustarlo.** Marcas, pisos y exclusiones están en `[merit]` de `config/topics.toml`; eBay, en `[ebay]` de `config/discountz.toml`. Si `tests/unit/test_merit_labels.py` falla, su mensaje trae los títulos que se pierden o se cuelan.
+3. **Ver qué quita.** *Actions → cycle*: cada línea `channel_filtered source= code= count=` dice cuántas ofertas quitó cada motivo (`unusable`, `topic_off`, `cheap`, `excluded`, `no_brand`, `brand_cap`).
+
+El grupo tampoco recibe ya los «Siguiendo p…» de los seguimientos automáticos, y una fuente avisa cuando se cae o se recupera, no cada vez que cambia de falla.
+
 ### Si algo falla
 
 - Sin resumen diario de las 08:00: revisa *Actions → cycle* (workflows desactivados, secreto caducado o Supabase pausado).
-- Una alerta llegó a *General* con el aviso «falta su tema»: escribe `/temas` en el grupo.
+- Con los temas encendidos, una alerta llegó a *General* con el aviso «falta su tema»: escribe `/temas` en el grupo.
+- Una tienda dejó de vigilarse: `canary status=stale` en los logs de *cycle* dice que el producto de prueba de `config/canaries.toml` se agotó. La tienda sigue funcionando; cambia el producto por uno que siempre haya.
 - Un canal o un feed aparece como roto en `/estado`: cambió el HTML de `t.me/s` o el RSS de DealNews o Slickdeals, y su circuit breaker lo pausa solo; las demás fuentes siguen.
 - Un job de *Actions → crawl* en rojo con código 4: la tienda bloqueó el rastreo y su circuit breaker la pausa sola; `/estado` muestra cuándo reintenta. Si ya sabes que volvió, `/fuente on <codigo>` cierra el breaker de una vez.
 - Código 3: la base de datos no respondió ni tras reconectar; la corrida siguiente sigue desde donde iba.

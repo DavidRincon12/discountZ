@@ -9,7 +9,7 @@
 # «compatible» («Mochila para portátil» es un morral, no un portátil); `exclude` mira todo el
 # título. Un término de una sola palabra necesita al menos 3 letras (en `exclude` sí vale una
 # más corta, como «3d»). Si coinciden varios, gana el término con más palabras y, a igual
-# largo, el que aparece primero en este archivo (los de /interes van después).
+# largo, el que el título nombra primero («Celular … + Audífonos» es un celular).
 # Los intereses personales se agregan con /interes; los de este archivo se cambian con un PR.
 
 daily_cards_per_interest = 3  # tarjetas por interés al día de Bogotá; lo demás va al resumen
@@ -27,20 +27,26 @@ terms = [
 exclude = [
     "funda", "forro", "sleeve", "case", "protector", "sticker", "skin", "soporte", "stand",
     "mochila", "backpack", "maletin", "bag", "base refrigerante", "cooling pad", "cargador",
-    "charger",
+    "charger", "cable", "impresora", "parlante",
 ]
 
 [[interests]]
 name = "Monitor"
 topic = "tecnologia"
 terms = ["monitor"]
-exclude = ["bebe", "baby", "presion", "pressure", "cardiaco", "frecuencia", "heart", "selfie"]
+exclude = [
+    "bebe", "baby", "presion", "pressure", "cardiaco", "frecuencia", "heart", "selfie", "pulso",
+    "extensor", "field monitor", "monitor speaker", "computador gaming",
+]
 
 [[interests]]
 name = "SSD"
 topic = "tecnologia"
 terms = ["disco solido", "unidad de estado solido", "ssd", "nvme"]
-exclude = ["mini pc", "portatil", "laptop", "computador"]
+exclude = [
+    "mini pc", "mac mini", "portatil", "laptop", "computador", "computadora", "xbox",
+    "enclosure", "duplicator",
+]
 
 [[interests]]
 name = "Memoria RAM"
@@ -48,14 +54,17 @@ topic = "tecnologia"
 terms = ["memoria ram", "ram ddr4", "ram ddr5", "ddr4", "ddr5", "sodimm"]
 exclude = [
     "placa madre", "placa base", "tarjeta madre", "motherboard", "computador de escritorio",
-    "pc gamer", "mini pc",
+    "computador gaming", "pc gamer", "mini pc", "server",
 ]
 
 [[interests]]
 name = "Tarjeta gráfica"
 topic = "tecnologia"
 terms = ["tarjeta grafica", "tarjeta de video", "graphics card", "gpu", "geforce", "rtx", "radeon"]
-exclude = ["motherboard", "placa madre", "placa base", "portatil", "laptop", "pc gamer"]
+exclude = [
+    "motherboard", "placa madre", "placa base", "portatil", "laptop", "pc gamer", "server",
+    "bracket", "mount",
+]
 
 [[interests]]
 name = "Procesador"
@@ -63,8 +72,9 @@ topic = "tecnologia"
 # «procesador» solo también es el de alimentos y aparece en los títulos de celulares y portátiles.
 terms = ["procesador amd", "procesador intel", "cpu", "ryzen", "intel core", "core ultra"]
 exclude = [
-    "portatil", "laptop", "notebook", "computador", "mini pc", "celular", "smartphone", "tablet",
-    "motherboard", "placa madre", "placa base", "alimento", "enfriador", "disipador", "cooler",
+    "portatil", "laptop", "notebook", "computador", "computadora", "mini pc", "celular",
+    "smartphone", "tablet", "motherboard", "placa madre", "placa base", "alimento", "enfriador",
+    "disipador", "cooler", "epyc", "xeon", "threadripper",
 ]
 
 [[interests]]
@@ -76,23 +86,28 @@ terms = ["teclado mecanico", "mechanical keyboard"]
 name = "Mouse"
 topic = "tecnologia"
 terms = ["mouse inalambrico", "mouse gamer", "wireless mouse", "gaming mouse", "mouse"]
-exclude = ["pad", "alfombrilla"]
+exclude = ["pad", "alfombrilla", "mickey", "minnie", "for hire", "word of mouse"]
 
 [[interests]]
 name = "Audífonos"
 topic = "tecnologia"
 terms = ["audifonos", "auriculares", "diadema", "headphones", "earbuds", "headset", "airpods"]
-exclude = ["funda", "case", "estuche", "cabello", "hair", "parlante", "juguete", "fisher price"]
+exclude = [
+    "funda", "case", "estuche", "cabello", "hair", "encaje", "parlante", "juguete",
+    "fisher price", "walkie", "cassette", "replacement", "vr", "virtual reality",
+]
 
 [[interests]]
 name = "Parlante"
 topic = "tecnologia"
 terms = ["parlante", "bocina", "bluetooth speaker"]
+exclude = ["peluche"]
 
 [[interests]]
 name = "Router wifi"
 topic = "tecnologia"
 terms = ["router wifi", "repetidor wifi", "mesh wifi", "wifi 6", "wifi 7", "access point"]
+exclude = ["cam", "camara", "camera", "proyector", "for parts"]
 
 [[interests]]
 name = "Almacenamiento externo"
@@ -111,7 +126,12 @@ terms = ["hub usb c", "adaptador multipuerto", "usb c hub", "docking station"]
 name = "Tablet"
 topic = "tecnologia"
 terms = ["tablet", "tableta", "ipad", "galaxy tab"]
-exclude = ["funda", "case", "protector", "vidrio", "mica", "teclado", "cargador", "charger"]
+exclude = [
+    "funda", "case", "protector", "vidrio", "mica", "teclado", "cargador", "charger", "soporte",
+    "stand", "pencil",
+    # De limpieza y de ducha.
+    "limpiador", "limpiadora", "cleaner", "aromatica",
+]
 
 [[interests]]
 name = "Celular"
@@ -119,14 +139,14 @@ topic = "tecnologia"
 terms = ["celular", "telefono celular", "smartphone", "iphone", "pixel", "redmi"]
 exclude = [
     "funda", "forro", "case", "protector", "vidrio", "mica", "cargador", "charger", "cable",
-    "soporte",
+    "soporte", "dock", "microfono", "salud",
 ]
 
 [[interests]]
 name = "Smartwatch"
 topic = "tecnologia"
 terms = ["reloj inteligente", "smartwatch", "apple watch", "galaxy watch", "smart band"]
-exclude = ["correa", "strap", "protector", "funda"]
+exclude = ["correa", "strap", "watch band", "titanium band", "protector", "funda", "jr"]
 
 [[interests]]
 name = "Power bank"
@@ -142,7 +162,8 @@ terms = ["camara web", "webcam"]
 [[interests]]
 name = "Impresora"
 topic = "tecnologia"
-terms = ["impresora", "multifuncional", "printer"]
+# «multifuncional» solo también es un mueble o un banco de ejercicios.
+terms = ["impresora", "printer"]
 exclude = ["3d"]
 
 [[interests]]
@@ -150,8 +171,9 @@ name = "Impresora 3D"
 topic = "tecnologia"
 terms = [
     "impresora 3d", "filamento pla", "3d printer", "bambu lab", "creality", "prusa",
-    "pla filament",
+    "pla filament", "petg filament", "3d printing filament",
 ]
+exclude = ["scanner"]
 
 [[interests]]
 name = "Raspberry Pi"
@@ -208,6 +230,7 @@ terms = [
     "kit de herramientas", "juego de herramientas", "caja de herramientas", "tool kit",
     "tool set", "tool box", "toolbox",
 ]
+exclude = ["arcilla"]
 
 [[interests]]
 name = "Llaves y copas"
@@ -216,6 +239,7 @@ terms = [
     "juego de llaves", "juego de copas", "llave de torque", "socket set", "wrench set",
     "ratchet", "torque wrench",
 ]
+exclude = ["strap"]
 
 [[interests]]
 name = "Pulidora"
@@ -229,7 +253,7 @@ topic = "ferreteria"
 terms = [
     "sierra circular", "caladora", "sierra ingletadora", "circular saw", "jigsaw", "miter saw",
 ]
-exclude = ["hoja", "blade"]
+exclude = ["hoja", "blade", "puzzle"]
 
 [[interests]]
 name = "Herramienta rotativa"
@@ -261,6 +285,7 @@ terms = [
 name = "Fuente de laboratorio"
 topic = "ferreteria"
 terms = ["fuente de laboratorio", "fuente regulada", "bench power supply", "dc power supply"]
+exclude = ["adapter"]
 
 [[interests]]
 name = "Calibrador"
@@ -271,7 +296,8 @@ terms = ["calibrador", "pie de rey", "micrometro", "caliper", "vernier", "microm
 name = "Medición"
 topic = "ferreteria"
 terms = [
-    "nivel laser", "medidor laser", "flexometro", "laser level", "laser measure", "tape measure",
+    "nivel laser", "medidor laser", "flexometro", "laser level", "self leveling", "laser measure",
+    "tape measure",
 ]
 
 [[interests]]
@@ -283,6 +309,7 @@ terms = ["pistola de silicona", "pistola de calor", "hot glue gun", "heat gun"]
 name = "Linterna"
 topic = "ferreteria"
 terms = ["linterna", "linterna frontal", "flashlight", "headlamp"]
+exclude = ["set de construccion"]
 
 [[interests]]
 name = "Prensa de banco"
@@ -303,6 +330,7 @@ terms = [
     "calculadora cientifica", "calculadora graficadora", "scientific calculator",
     "graphing calculator", "ti 84", "ti nspire", "casio fx", "hp prime",
 ]
+exclude = ["vintage"]
 
 [[interests]]
 name = "Libros de ingeniería"
@@ -318,6 +346,7 @@ terms = [
 name = "Cuadernos"
 topic = "libros"
 terms = ["cuaderno", "libreta", "cuaderno inteligente", "rocketbook"]
+exclude = ["actividad"]
 
 [[interests]]
 name = "Dibujo técnico"
@@ -333,7 +362,7 @@ terms = [
 name = "Morral"
 topic = "moda"
 terms = ["morral", "mochila", "maletin para portatil", "backpack", "laptop bag"]
-exclude = ["panalera", "bebe", "baby"]
+exclude = ["panalera", "panal", "bebe", "baby", "nino", "kids", "peluche", "disney", "stitch"]
 
 [[interests]]
 name = "Botas de seguridad"
@@ -347,6 +376,7 @@ terms = [
 name = "Chaqueta impermeable"
 topic = "moda"
 terms = ["chaqueta impermeable", "rain jacket", "waterproof jacket"]  # «impermeable» solo es adjetivo
+exclude = ["nino", "nina", "kids"]
 
 # 🛋️ Hogar y muebles
 
@@ -354,14 +384,15 @@ terms = ["chaqueta impermeable", "rain jacket", "waterproof jacket"]  # «imperm
 name = "Escritorio"
 topic = "hogar"
 terms = ["escritorio", "escritorio elevable", "desk", "standing desk"]
-exclude = ["computador de escritorio", "pc de escritorio", "organizador de escritorio"]
+# Lo que es «de escritorio» (computador, lámpara, micrófono) va encima de uno.
+exclude = ["de escritorio", "under desk", "organizador", "jarron", "drawer"]
 
 [[interests]]
 name = "Silla de oficina"
 topic = "hogar"
 terms = [
-    "silla ergonomica", "silla de oficina", "silla de escritorio", "silla gamer", "office chair",
-    "ergonomic chair", "gaming chair",
+    "silla ergonomica", "silla de oficina", "silla oficina", "silla de escritorio",
+    "silla escritorio", "silla gamer", "office chair", "ergonomic chair", "gaming chair",
 ]
 
 [[interests]]
@@ -370,6 +401,7 @@ topic = "hogar"
 terms = [
     "lampara de escritorio", "barra de luz para monitor", "desk lamp", "monitor light bar",
 ]
+exclude = ["galaxia"]
 
 [[interests]]
 name = "Soporte de monitor o portátil"
@@ -388,9 +420,15 @@ terms = [
     "patineta electrica", "scooter electrico", "bicicleta electrica", "electric scooter",
     "e bike", "ebike",
 ]
+exclude = ["nino", "kids"]
 
 [[interests]]
 name = "Bicicleta"
 topic = "deportes"
 terms = ["bicicleta", "bicycle", "bike"]
-exclude = ["infantil", "nino", "kids", "estatica", "stationary", "juguete", "short"]
+exclude = [
+    "infantil", "nino", "kids", "juguete", "disney", "marvel", "aro 12", "aro12", "aro 16",
+    "aro16", "aro 20", "aro20",
+    "estatica", "spinning", "stationary", "dirt bike",
+    "short", "shoes", "casco", "bloqueo",
+]

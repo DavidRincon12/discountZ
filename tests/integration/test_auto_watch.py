@@ -14,15 +14,20 @@ from discountz.config import load_params
 from discountz.domain.model import ListingRef
 from discountz.domain.money import Currency
 from discountz.infra import db as repo
-from discountz.infra.http import FakeHttp
+from discountz.infra.http import FakeHttp, HttpResponse
 from tests.e2e.test_cycle import (  # noqa: F401 - `conn` es una fixture
     AMAZON_DP,
     EVO_LEAD,
     LEAD_ASIN,
+    PAN_FETCH,
+    PAN_SKU,
     amazon_page,
     conn,
     deps,
     feed_http,
+    jresp,
+    pan_detail,
+    sent,
     slickdeals_search,
     telegram,
 )
@@ -126,3 +131,32 @@ def test_follow_turns_auto_watch_into_manual(db: psycopg.Connection) -> None:  #
     repo.create_watch_on_listing(db, "amazon_us", lid, None, T)
     repo.create_watch(db, "amazon_us", f"id:{OTHER_ASIN}", "otros", None, T)
     assert [(w[0], w[2]) for w in watches(db)] == [("manual", None), ("manual", None)]
+
+
+@pytest.mark.parametrize(
+    ("page", "answer"),
+    [
+        (pan_detail(149_000, 199_000), "Siguiendo p"),
+        (jresp([]), "No encontré el producto de p"),
+    ],
+    ids=["resuelto", "no_encontrado"],
+)
+@pytest.mark.parametrize("asked", [False, True], ids=["automatico", "de_david"])
+def test_only_a_follow_david_asked_for_is_answered(
+    conn: psycopg.Connection,  # noqa: F811
+    page: HttpResponse,
+    answer: str,
+    asked: bool,
+) -> None:
+    """125 de los 126 «Siguiendo p…» de un mes eran de seguimientos que David no pidió."""
+    pan = ListingRef("panamericana", PAN_SKU)
+    repo.create_auto_watch(conn, "panamericana", pan, T - timedelta(days=1), TTL, cap=10)
+    if asked:
+        repo.create_watch(conn, "panamericana", f"id:{PAN_SKU}", "otros", None, T)
+    conn.execute("UPDATE discountz.watch SET consecutive_not_found = 2")
+    tg = telegram()
+    run_cycle(deps(conn, {"panamericana": FakeHttp({PAN_FETCH: page})}, tg), T)
+    assert conn.execute(
+        "SELECT count(*) FROM discountz.watch WHERE status = 'pending'"
+    ).fetchone() == (0,)
+    assert [text.startswith(answer) for text in sent(tg)] == ([True] if asked else [])

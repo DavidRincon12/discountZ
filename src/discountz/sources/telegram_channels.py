@@ -37,8 +37,12 @@ CHANNELS: Mapping[str, str] = MappingProxyType(
 )
 # Canales cuyos posts sin código son catálogo y no oferta: se leen pero no se envían.
 REQUIRES_COUPON = frozenset({"tg_ofertu"})
+# Canales que escogen ofertas en pesos de tiendas de Colombia; OFERTU y DescuentosHome publican
+# en pesos catálogo de Amazon y de Mercado Libre.
+LOCAL_CHANNELS = frozenset({"tg_descuentostech", "tg_clubgratis", "tg_cajitatech"})
 PAGE_SIZE = 20  # publicaciones por página de `t.me/s`
 TITLE_MAX = 200
+NOTE_MAX = 120
 # Con al menos tantas publicaciones con precio y ninguna oferta, el formato cambió (§3).
 FORMAT_BROKEN_MIN = 5
 IMAGE_HOSTS = frozenset(f"cdn{i}.telesco.pe" for i in range(1, 6))
@@ -77,6 +81,16 @@ _PRICE_HINT_RE = re.compile(r"\$\s*\d|💰|USD\s*\$?\s*\d")
 _LEADING_JUNK_RE = re.compile(r"^[^\w\"'¡¿]+")
 # «*Casillero» (DescuentosTech), «COMPRA CON CASILLERO 🇺🇸» (Clubgratis)
 _CASILLERO_RE = re.compile(r"\bcasilleros?\b", re.IGNORECASE)
+# Venden en pesos sin ser tiendas de Colombia (Amazon Japón y Reino Unido, claves de Eneba…).
+_FOREIGN_STORE_RE = re.compile(r"amazon|aliexpress|temu|eneba", re.IGNORECASE)
+# De qué depende el precio o en qué estado viene: sin esto la tarjeta promete otra cosa.
+_CONDITION_RE = re.compile(
+    r"(?:pag(?:ar|ando|o)\s+con\b"
+    r"|(?:con\s+)?tarjetas?\s+(?:de\s+cr|cr[eé]d|d[eé]b|master|visa|bancol|falabella|[eé]xito)"
+    r"|(?:son\s+)?(?:dos|2)\s+unidades\b|requiere\s+suscripci[oó]n|precio\s+(?:aplica|var[ií]a)"
+    r"|usad[oa]\b|open\s*box\b)[^\n()]*",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +143,7 @@ def _first_line(paragraph: str) -> str:
 
 # ───────────── Reglas por canal (§3)
 
-_DT_PRICE_RE = re.compile(r"USD\s*\$\s*([\d.,]+)")
+_DT_PRICE_RE = re.compile(r"(USD|COP)\s*\$+\s*([\d.,]+)")
 _DT_COUPON_RE = re.compile(r"Código:\s*([A-Za-z0-9]{3,})")
 _DT_LINK_RE = re.compile(r"Ver oferta:\s*(https?://\S+)")
 
@@ -140,7 +154,7 @@ def _descuentostech(text: str, hashtags: Sequence[str]) -> _Deal | None:
         m = _DT_PRICE_RE.search(para)
         if m is None:
             continue
-        price = _money(m.group(1), Currency.USD)
+        price = _money(m.group(2), Currency(m.group(1)))
         rest = paragraphs[i + 1 :]
         if price is None or not rest:
             return None
@@ -156,8 +170,9 @@ def _descuentostech(text: str, hashtags: Sequence[str]) -> _Deal | None:
     return None
 
 
-_CAJ_RE = re.compile(r"💰\s*\$\s*([\d.,]+)\s*(USD|COP)\s*-\s*(.+?)\s*🛍")
-_CAJ_COUPON_RE = re.compile(r"Aplicar\s+([A-Za-z0-9]{3,})\s+para obtener")
+# «*» suelto: la negrilla de quien publica, a veces sin cerrar.
+_CAJ_RE = re.compile(r"💰\s*\$\s*([\d.,]+)\s*(USD|COP)[\s*]*-\s*(.+?)\s*🛍")
+_CAJ_COUPON_RE = re.compile(r"Aplicar\s+\*?([A-Za-z0-9]{3,})\*?\s+para obtener")
 _CAJ_LINK_RE = re.compile(r"Oferta\s*➡️\s*(https?://\S+)")
 
 
@@ -181,29 +196,38 @@ def _cajitatech(text: str, hashtags: Sequence[str]) -> _Deal | None:
 
 _CG_PRICE_RE = re.compile(r"(?:💰|➡️)\s*(?:💰\s*)?(\$?\s*[\d][\d.,]*)(?![\d.,]*\s*%)")
 _CG_BARE_PRICE_RE = re.compile(r"^\$\s*[\d][\d.,]*$")
-_CG_COUPON_RE = re.compile(r"(?:CODE:\s*|cup[oó]n\s+)([A-Za-z0-9]{3,})", re.IGNORECASE)
+_CG_CODE = r"(?:CODE:[ \t]*|cup[oó]n(?:[ \t]*:[ \t]*|[ \t]+))"
+# «cupón oferta relámpago», «cupón hora loca», «cupón disponible»: se activan en la página.
+_CG_COUPON_RE = re.compile(
+    _CG_CODE + r"(?!(?:oferta|hora|horaloca|disponible|tienda|seguir)\b)([A-Za-z0-9]{3,})",
+    re.IGNORECASE,
+)
 _CG_COUPON_ONLY_RE = re.compile(
-    r"\W*(?:aplicar\s+)?(?:CODE:\s*|cup[oó]n\s+)[A-Za-z0-9]{3,}\W*", re.IGNORECASE
+    r"\W*(?:aplicar\s+)?" + _CG_CODE + r"[A-Za-z0-9]{3,}\W*", re.IGNORECASE
 )
 _CG_STORE_RE = re.compile(r"Comprar en\s+([^\n]+?)\s*(https?://\S+)")
 # Líneas que no son el producto: avisos entre el precio y el título, y el enlace de compra.
 _CG_NOTE_RE = re.compile(
-    r"(?:aplicar\s+cup[oó]n|precio\s+incluye\s+env[ií]o|env[ií]o\s+(?:directo|gratis)|comprar\s+en)\b",
+    r"(?:(?:aplicar|activar)\s+cup[oó]n|precio\s+(?:incluye|con)|env[ií]o\s+(?:directo|gratis)"
+    r"|comprar\s+en|y\s+seguir\s+a|fecha\s+estimada|paga\s+soat)\b|preventa\W*$",
     re.IGNORECASE,
 )
-_COP_GROUPS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+")
+# Puntos de miles, o dos comas de miles: «2,422,260» no puede ser en dólares.
+_COP_GROUPS_RE = re.compile(r"\d{1,3}(?:(?:\.\d{3})+|(?:,\d{3}){2,})")
 
 
 def _clubgratis_money(raw: str) -> Money | None:
-    """Puntos de miles ⇒ COP; entero, decimales de 1-2 dígitos o coma de miles ⇒ USD."""
+    """Puntos de miles ⇒ COP; entero, decimales de 1-2 dígitos o una coma de miles ⇒ USD."""
     number = raw.replace("$", "").strip().rstrip(".,")
     currency = Currency.COP if _COP_GROUPS_RE.fullmatch(number) else Currency.USD
     return _money(number, currency)
 
 
 def _is_clubgratis_title(line: str) -> bool:
-    text = _HASHTAG_RE.sub("", line).strip()
-    return bool(text) and not (_CG_COUPON_ONLY_RE.fullmatch(line) or _CG_NOTE_RE.match(text))
+    text = _clean_title(_HASHTAG_RE.sub("", line))
+    return any(c.isalpha() for c in text) and not (  # «299.900» suelto es el precio sin tarjeta
+        _CG_COUPON_ONLY_RE.fullmatch(line) or _CG_NOTE_RE.match(text) or _CONDITION_RE.match(text)
+    )
 
 
 def _clubgratis(text: str, hashtags: Sequence[str]) -> _Deal | None:
@@ -222,21 +246,29 @@ def _clubgratis(text: str, hashtags: Sequence[str]) -> _Deal | None:
         if not rest:
             return None
         coupon = _CG_COUPON_RE.search(text)
-        store = _CG_STORE_RE.search(text)
+        found = _CG_STORE_RE.search(text)
+        store = found.group(1).strip(" :").title() if found else None
+        # Mercado Libre vende en pesos: «213.33r» es un precio mal escrito, no US$213,33.
+        if store == "Mercado Libre" and price.currency is not Currency.COP:
+            return None
         return _Deal(
             title=_clean_title(rest[0]),
             price=price,
             coupon=coupon.group(1) if coupon else None,
-            store=store.group(1).strip().title() if store else None,
-            link=store.group(2) if store else None,
+            store=store,
+            link=found.group(2) if found else None,
         )
     return None
 
 
-_DH_PRICE_RE = re.compile(r"Por\s*Solo\s*✨\s*\$\s*([\d.,]+)", re.IGNORECASE)
+# «$13.000/MES» es el anuncio de Prime.
+_DH_PRICE_RE = re.compile(
+    r"Por\s*Solo[✨✅\s]*(COP|USD)?\s*\$+\s*([\d.,]++)(?!\s*/)", re.IGNORECASE
+)
 # «Aplicando Cupón: AUUCCF58 50%» trae código; «Aplicando Cupón 10%», no.
 _DH_COUPON_RE = re.compile(r"Cup[oó]n:\s*([A-Za-z0-9]{4,})\b(?!\s*%)")
 _DH_LINK_RE = re.compile(r"Comprar:\s*(https?://\S+)")
+_DH_FOOTER_RE = re.compile(r"\W*viste una\b", re.IGNORECASE)
 
 
 def _descuentoshome(text: str, hashtags: Sequence[str]) -> _Deal | None:
@@ -245,14 +277,17 @@ def _descuentoshome(text: str, hashtags: Sequence[str]) -> _Deal | None:
         m = _DH_PRICE_RE.search(para)
         if m is None:
             continue
-        price = _money(m.group(1), Currency.USD)
+        price = _money(m.group(2), Currency((m.group(1) or "USD").upper()))
         rest = paragraphs[i + 1 :]
         if price is None or not rest:
             return None
+        title = _first_line(rest[0])
+        if _DH_FOOTER_RE.match(title):  # el título quedó al final del párrafo del precio
+            title = para[m.end() :].rpartition("\n")[2]
         coupon = _DH_COUPON_RE.search(para)
         link = _DH_LINK_RE.search(text)
         return _Deal(
-            title=_clean_title(_first_line(rest[0])),
+            title=_clean_title(title),
             price=price,
             coupon=coupon.group(1) if coupon else None,
             store=None,
@@ -343,6 +378,13 @@ def _raw_posts(channel: str, body: bytes) -> list[_Raw]:
     return posts
 
 
+def _note(text: str, title: str) -> str | None:
+    """Las condiciones del precio, fuera de la línea del título, que ya las dice si las trae."""
+    lines = [line for line in text.split("\n") if title not in " ".join(line.split())]
+    found = (" ".join(m[0].split()) for line in lines for m in _CONDITION_RE.finditer(line))
+    return " · ".join(dict.fromkeys(found))[:NOTE_MAX] or None
+
+
 def _hashtags(text: str) -> tuple[str, ...]:
     tags = ("".join(normalize_title(t).split()) for t in _HASHTAG_RE.findall(text))
     return tuple(dict.fromkeys(t for t in tags if t and t != "ad"))
@@ -385,6 +427,10 @@ def parse_channel_page(code: str, body: bytes, now: datetime) -> ChannelPage:
                 image_url=raw.image_url,
                 link=_safe(deal.link, link_hosts) or fallback,
                 casillero=_CASILLERO_RE.search(raw.text) is not None,
+                note=_note(raw.text, deal.title),
+                local=code in LOCAL_CHANNELS
+                and deal.price.currency is Currency.COP
+                and _FOREIGN_STORE_RE.search(raw.text) is None,
             )
         )
     # Un post filtrado por `REQUIRES_COUPON` sí se entendió: no cuenta como formato roto.

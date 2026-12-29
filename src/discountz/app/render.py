@@ -42,6 +42,10 @@ SOURCE_NAMES = {
     "panamericana": "Panamericana",
     "jumbo": "Jumbo",
     "pepeganga": "Pepe Ganga",
+    "alkosto": "Alkosto",
+    "homecenter": "Homecenter",
+    "falabella": "Falabella",
+    "mercadolibre": "Mercado Libre",
     "amazon_us": "Amazon US",
     "newegg": "Newegg",
     "walmart_us": "Walmart US",
@@ -365,6 +369,8 @@ def render_channel_deal(
     ]
     if interest:  # lo sacó un interés (spec del perfil §3.3)
         lines.insert(2, f"🎯 {esc(interest)}")
+    if post.note:
+        lines.append(f"⚠️ {esc(post.note)}")
     if post.coupon:
         lines.append(f"Cupón <code>{esc(post.coupon)}</code>")
     lines.append(f"📣 Visto en {esc(source_name(post.channel))} · sin verificar")
@@ -593,6 +599,8 @@ def held_channel_line(post: ChannelPost) -> str:
     line = f"• {_digest_link(str(post.link), post.title)} · <b>{format_money(post.price)}</b>"
     if post.coupon:
         line += f" · cupón <code>{esc(post.coupon)}</code>"
+    if post.note:
+        line += f" · {esc(post.note)}"
     return line
 
 

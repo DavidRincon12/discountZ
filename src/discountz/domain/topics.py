@@ -28,7 +28,6 @@ TOPIC_CODES: tuple[str, ...] = (
     "otros",
 )
 DEFAULT_TOPIC = "otros"
-GROCERY_TOPIC = "mercado"  # ni el rastreo ni lo que llega por casillero lo alertan
 ANY_SOURCE = "*"
 
 # Perfil de David (spec del perfil §1.1): `card` sale en tarjeta; `interest` se rastrea, pero solo

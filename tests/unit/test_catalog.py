@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -73,16 +74,26 @@ def test_c02_no_alert_before_three_days() -> None:
     assert cand is None
 
 
-def test_c03_price_error_needs_warmup_too() -> None:
-    """Sin los 3 días, el «antes» puede ser un precio de lanzamiento inflado."""
-    state, t = history(99_900, 1)
+@pytest.mark.parametrize(
+    ("days", "kind"),
+    [(1, None), (5, AlertKind.CATALOG_DROP), (15, AlertKind.PRICE_ERROR)],
+)
+def test_c03_price_error_needs_two_weeks_of_history(days: int, kind: AlertKind | None) -> None:
+    """Con pocos días el «antes» puede ser un precio inflado: es una bajada, no un error."""
+    state, t = history(99_900, days)
     _, cand, _ = observe(state, obs(19_900), t + timedelta(hours=6), TECH, GLOB)
-    assert cand is None
-    state, t = history(99_900, 5)
-    _, cand, _ = observe(state, obs(19_900), t + timedelta(hours=6), TECH, GLOB)
-    assert cand is not None
-    assert cand.kind is AlertKind.PRICE_ERROR
-    assert cand.drop_bp == 8008
+    assert (cand.kind if cand is not None else None) is kind
+
+
+def test_big_drop_to_a_price_already_seen_is_not_an_error() -> None:
+    """El precio «normal» que vuelve tras unos días inflado: 30 de 131 errores de diciembre."""
+    state, t = history(49_900, 16)
+    for i in range(1, 6):  # sube a 119.900 y se queda estable: el mínimo sigue en 49.900
+        state, _, _ = observe(state, obs(119_900), t + timedelta(hours=6 * i), TECH, GLOB)
+    later = t + timedelta(hours=40)
+    assert observe(state, obs(49_900), later, TECH, GLOB)[1] is None
+    cand = observe(state, obs(49_800), later, TECH, GLOB)[1]
+    assert cand is not None and cand.kind is AlertKind.PRICE_ERROR
 
 
 def test_marketplace_drop_past_the_error_threshold_never_alerts() -> None:
@@ -143,6 +154,18 @@ def test_c06_cooldown_needs_three_percent_improvement() -> None:
     assert cand is None
     _, cand, _ = observe(state, obs(57_900), alerted + timedelta(hours=10), TECH, GLOB)
     assert cand is not None
+
+
+@pytest.mark.parametrize(
+    ("days", "price", "alerts"),
+    [(10, 59_900, False), (10, 58_100, True), (31, 59_900, True)],
+)
+def test_same_deal_does_not_come_back_in_a_month(days: int, price: int, alerts: bool) -> None:
+    """Una oferta relámpago que se repite cada semana sale una vez, salvo que baje 3 % más."""
+    state, t = history(99_900, 5)
+    state = replace(state, last_alert_at=t - timedelta(days=days), last_alert_minor=59_900)
+    _, cand, _ = observe(state, obs(price), t, TECH, GLOB)
+    assert (cand is not None) is alerts
 
 
 def test_c08_small_saving_ignored() -> None:

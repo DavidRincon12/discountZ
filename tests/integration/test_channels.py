@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 
 import psycopg
 import pytest
@@ -20,8 +22,10 @@ from discountz.domain.community import ChannelPost
 from discountz.domain.errors import ParseError
 from discountz.domain.health import BreakerState, effective_state
 from discountz.domain.interests import Interest, compile_interest
+from discountz.domain.merit import MeritRules, compile_brand, compile_phrase
 from discountz.domain.model import AlertKind
 from discountz.domain.money import Currency, Money
+from discountz.domain.topics import TOPIC_CODES
 from discountz.domain.urls import SafeUrl
 from discountz.infra import db as repo
 from discountz.infra.http import FakeHttp, HttpResponse, PacedClient
@@ -39,6 +43,17 @@ PARAMS = load_params()
 # spec (ADR 0013). Ninguna depende de los modos que David edite.
 TOPICS = all_cards()
 PROFILE = spec_profile()
+# La regla de mérito (ADR 0023) con listas de juguete, sobre el perfil del spec.
+FLOOR = MappingProxyType({Currency.USD: 1500, Currency.COP: 60_000})
+MERIT = MeritRules(
+    min_price=MappingProxyType(dict.fromkeys(TOPIC_CODES, FLOOR)),
+    brands=(compile_brand(["Stanley"]), compile_brand(["Bosch"])),
+    unusable=(compile_phrase("S&S"),),
+    excluded=(compile_phrase("usado"),),
+    brand_cards=2,
+)
+STRICT = replace(PROFILE, merit=MERIT)
+TOOLS = ("herramientas",)
 URL = "https://t.me/s/fake"
 
 
@@ -51,7 +66,6 @@ def deal(
     age: timedelta = timedelta(minutes=5),
     price: int = 1200,
     hashtags: tuple[str, ...] = ("cocina",),
-    casillero: bool = False,
 ) -> ChannelPost:
     return ChannelPost(
         channel=channel,
@@ -64,7 +78,6 @@ def deal(
         hashtags=hashtags,
         image_url=None,
         link=SafeUrl.parse(f"https://t.me/x/{post_id}", frozenset({"t.me"})),
-        casillero=casillero,
     )
 
 
@@ -212,6 +225,30 @@ def test_old_posts_are_marked_read_not_sent(db: psycopg.Connection) -> None:
     assert result.skipped == 1
 
 
+def test_stale_cursor_reads_the_latest_page(db: psycopg.Connection) -> None:
+    """Una página que no se puede leer dejó a DescuentosTech pidiéndola un mes y medio: tras 6 h
+    sin una lectura buena se lee lo último, que es lo único que todavía se enviaría."""
+    repo.save_channel_cursor(db, "tg_cajitatech", 100, T - timedelta(hours=7))
+    latest = page(
+        deal("tg_cajitatech", 90, title="Ya leída"),
+        deal("tg_cajitatech", 480, title="Batidora de pedestal", age=timedelta(hours=8)),
+        deal("tg_cajitatech", 500),
+        more=True,
+    )
+    fake = FakeChannel("tg_cajitatech", [latest])
+    run(db, fake)
+    assert fake.afters == [None]
+    assert [k for k, _, _ in outbox(db)] == ["canal:tg_cajitatech:500"]
+    assert repo.get_channel_cursor(db, "tg_cajitatech") == repo.ChannelCursor(500, T)
+
+
+def test_recent_cursor_keeps_reading_after_it(db: psycopg.Connection) -> None:
+    repo.save_channel_cursor(db, "tg_cajitatech", 100, T - timedelta(hours=6))
+    fake = FakeChannel("tg_cajitatech", [page(deal("tg_cajitatech", 101))])
+    run(db, fake)
+    assert fake.afters == [100]
+
+
 def test_cross_channel_duplicate_sent_once(db: psycopg.Connection) -> None:
     repo.save_channel_cursor(db, "tg_clubgratis", 59500, T - timedelta(hours=1))
     repo.save_channel_cursor(db, "tg_cajitatech", 88160, T - timedelta(hours=1))
@@ -239,24 +276,30 @@ def test_replayed_page_does_not_resend(db: psycopg.Connection) -> None:
     assert len(outbox(db)) == 1
 
 
-def test_read_without_new_posts_does_not_load_recent_posts(
+def test_read_without_candidates_does_not_look_for_repeats(
     db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Cada ~2 min se releían los posts de 24 h aunque no llegara ninguno (egress, 2026-11-21).
-    repo.save_channel_cursor(db, "tg_cajitatech", 100, T - timedelta(hours=1))
-    run(db, FakeChannel("tg_cajitatech", [page(deal("tg_cajitatech", 101))]))
-    calls: list[datetime] = []
-    real = repo.recent_channel_posts
+    """Cada ~2 min se releían los posts de 24 h aunque no llegara ninguno (egress, 2026-11-21);
+    lo que la regla de mérito descarta tampoco los necesita."""
+    code = "tg_cajitatech"
+    repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
+    calls: list[int] = []
+    real = repo.similar_channel_posts
 
-    def counted(conn: psycopg.Connection, since: datetime) -> list[repo.RecentPost]:
-        calls.append(since)
-        return real(conn, since)
+    def counted(
+        conn: psycopg.Connection, currency: str, price_minor: int, since: datetime
+    ) -> list[repo.RecentPost]:
+        calls.append(price_minor)
+        return real(conn, currency, price_minor, since)
 
-    monkeypatch.setattr(repo, "recent_channel_posts", counted)
-    run(db, FakeChannel("tg_cajitatech", [page()]), now=T + timedelta(minutes=10))
+    monkeypatch.setattr(repo, "similar_channel_posts", counted)
+    generic = deal(code, 101, title="Taladro percutor 20V", price=2000, hashtags=TOOLS)
+    run(db, FakeChannel(code, [page()]), topics=STRICT)
+    run(db, FakeChannel(code, [page(generic)]), topics=STRICT)
     assert calls == []
-    run(db, FakeChannel("tg_cajitatech", [page(deal("tg_cajitatech", 102, title="Olla"))]))
-    assert len(calls) == 1
+    known = deal(code, 102, title="Taladro Bosch 20V", price=5000, hashtags=TOOLS)
+    run(db, FakeChannel(code, [page(known)]), topics=STRICT)
+    assert calls == [5000]
 
 
 def test_failure_mid_page_keeps_cursor(
@@ -403,48 +446,84 @@ def test_past_the_daily_cap_the_deal_waits_for_the_digest(db: psycopg.Connection
     assert run(db, same).duplicates == 1
 
 
-# ───────────── Lo que llega por casillero (calidad de las ofertas, 2026-10-22)
+# ───────────── Regla de mérito, marcas y repetidas (ADR 0023)
 
 
-def test_casillero_deal_under_min_price_is_not_sent(db: psycopg.Connection) -> None:
-    """Por casillero, menos de US$10 no compensa; lo que envía directo a Colombia sí pasa."""
+def test_deal_without_merit_is_seen_but_never_sent(
+    db: psycopg.Connection, caplog: pytest.LogCaptureFixture
+) -> None:
     code = "tg_descuentostech"
     repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
-    cheap = deal(code, 101, price=999, casillero=True)
-    keyboard = deal(code, 102, price=1000, title="Teclado mecánico", casillero=True)
-    direct = deal(code, 103, price=800, title="Mouse inalámbrico")
-    result = run(db, FakeChannel(code, [page(cheap, keyboard, direct)]))
-    assert [k for k, _, _ in outbox(db)] == [f"canal:{code}:102", f"canal:{code}:103"]
-    assert (result.sent, result.skipped) == (2, 1)
+    titles = {
+        101: ("Taladro Bosch 20V", 1500),
+        102: ("Taladro Bosch 12V", 1499),  # cheap
+        103: ("Taladro percutor 20V", 5000),  # no_brand
+        104: ("Taladro Bosch 18V usado", 5000),  # excluded
+        105: ("Taladro Bosch 18V w/ S&S", 5000),  # unusable
+    }
+    posts = [deal(code, i, title=t, price=p, hashtags=TOOLS) for i, (t, p) in titles.items()]
+    posts.append(deal(code, 106, title="Silla Bosch", price=5000, hashtags=("hogar",)))  # topic_off
+    with caplog.at_level(logging.INFO, logger="discountz"):
+        result = run(db, FakeChannel(code, [page(*posts)]), topics=STRICT)
+    assert [k for k, _, _ in outbox(db)] == [f"canal:{code}:101"]
+    assert (result.sent, result.skipped) == (1, 5)
+    marked = db.execute(
+        "SELECT post_id FROM discountz.channel_post WHERE baseline ORDER BY post_id"
+    ).fetchall()
+    assert marked == [(102,), (103,), (104,), (105,), (106,)]
+    # Tampoco esperan el resumen de la noche.
+    assert db.execute("SELECT count(*) FROM discountz.offer_log").fetchone() == (1,)
+    for reason in ("cheap", "no_brand", "excluded", "unusable", "topic_off"):
+        assert f"channel_filtered source={code} count=1 code={reason}" in caplog.text
 
 
-def test_casillero_grocery_is_not_sent(db: psycopg.Connection) -> None:
-    code = "tg_clubgratis"
-    repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
-    tags = ("mercado",)
-    coffee = deal(code, 101, title="Café molido 2 lb", price=3000, hashtags=tags, casillero=True)
-    cookies = deal(code, 102, title="Galletas Oreo x 12 paquetes", price=3000, hashtags=tags)
-    result = run(db, FakeChannel(code, [page(coffee, cookies)]))
-    assert outbox(db) == [(f"canal:{code}:102", "mercado", "community_deal")]
-    assert (result.sent, result.skipped) == (1, 1)
-
-
-def test_filtered_deal_is_kept_as_seen_and_not_an_original(db: psycopg.Connection) -> None:
-    """En un feed sin orden no se recuenta en cada lectura ni tapa la misma oferta en un canal
-    que envía directo."""
+def test_filtered_deal_is_not_recounted_nor_an_original(db: psycopg.Connection) -> None:
+    """No se recuenta en cada lectura de un feed sin orden ni tapa la misma oferta en otro canal."""
     code = "slickdeals_amazon"
     repo.save_channel_cursor(db, code, 1, T - timedelta(minutes=10))
-    knives = page(deal(code, 400, price=900, casillero=True))
-    assert run(db, FakeChannel(code, [knives])).skipped == 1
+    drill = page(deal(code, 400, title="Taladro 20V", price=5000, hashtags=TOOLS))
+    assert run(db, FakeChannel(code, [drill]), topics=STRICT).skipped == 1
     assert repo.channel_post_ids(db, code, [400]) == {400}
     later = T + timedelta(minutes=30)
-    assert run(db, FakeChannel(code, [knives]), now=later).skipped == 0
+    assert run(db, FakeChannel(code, [drill]), topics=STRICT, now=later).skipped == 0
     repo.save_channel_cursor(db, "tg_descuentoshome", 100, T - timedelta(hours=1))
-    home = FakeChannel("tg_descuentoshome", [page(deal("tg_descuentoshome", 101))])
-    assert (run(db, home, now=later).sent, outbox(db)) == (
-        1,
-        [("canal:tg_descuentoshome:101", "hogar", "community_deal")],
-    )
+    same = deal("tg_descuentoshome", 101, title="Taladro 20V", price=5000, hashtags=TOOLS)
+    # Sin la regla (perfil de las pruebas), la segunda sale: la primera no era original.
+    assert run(db, FakeChannel("tg_descuentoshome", [page(same)]), now=later).sent == 1
+
+
+def test_third_deal_of_a_brand_waits_for_another_day(db: psycopg.Connection) -> None:
+    """Diez vasos Stanley el mismo día no dicen más que dos."""
+    code = "tg_descuentostech"
+    repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
+    titles = ["Taladro percutor", "Sierra circular", "Pulidora angular"]
+    posts = [
+        deal(code, 101 + i, title=f"{t} Stanley", price=5000, hashtags=TOOLS)
+        for i, t in enumerate(titles)
+    ]
+    bosch = deal(code, 104, title="Lijadora Bosch", price=5000, hashtags=TOOLS)
+    result = run(db, FakeChannel(code, [page(*posts, bosch)]), topics=STRICT)
+    assert [k for k, _, _ in outbox(db)] == [f"canal:{code}:{i}" for i in (101, 102, 104)]
+    assert (result.sent, result.skipped) == (3, 1)
+    tomorrow = T + timedelta(hours=24, minutes=1)
+    router = deal(code, 105, title="Ruteadora Stanley", price=5000, hashtags=TOOLS)
+    fake = FakeChannel(code, [page(replace(router, published_at=tomorrow))])
+    assert run(db, fake, topics=STRICT, now=tomorrow).sent == 1
+
+
+@pytest.mark.parametrize(("price", "sent"), [(5000, 0), (4750, 1), (7000, 1)])
+def test_deal_of_the_week_comes_back_only_if_it_is_news(
+    db: psycopg.Connection, price: int, sent: int
+) -> None:
+    """La misma a los 3 días no sale; 5 % más barata sí, y 40 % más cara es otro modelo."""
+    code = "tg_descuentostech"
+    repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
+    first = deal(code, 101, title="Taladro Bosch GSB 13 RE", price=5000, hashtags=TOOLS)
+    run(db, FakeChannel(code, [page(first)]), topics=STRICT)
+    later = T + timedelta(days=3)
+    again = replace(first, post_id=102, published_at=later, price=Money(price, Currency.USD))
+    result = run(db, FakeChannel(code, [page(again)]), topics=STRICT, now=later)
+    assert (result.sent, result.duplicates) == (sent, 1 - sent)
 
 
 def test_post_in_a_non_card_topic_is_marked_without_sending(db: psycopg.Connection) -> None:
@@ -491,15 +570,23 @@ def test_interest_post_in_a_non_card_topic_is_sent(db: psycopg.Connection) -> No
     assert logged == [("Escritorio",)]
 
 
-def test_interest_post_skips_the_casillero_floor(db: psycopg.Connection) -> None:
-    """Por casillero a US$9 no compensa, salvo que coincida con un interés."""
+def test_interest_skips_every_rule_except_what_cannot_be_bought(db: psycopg.Connection) -> None:
+    """Barato, sin marca, excluido o tercero de su marca: un interés sale igual."""
     code = "tg_descuentostech"
     repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
-    meter = deal(code, 101, title="AstroAI Digital Multimeter", price=900, casillero=True)
-    knives = deal(code, 102, price=900, casillero=True)
-    result = run(db, FakeChannel(code, [page(meter, knives)]), interests=(METER,))
-    assert [k for k, _, _ in outbox(db)] == [f"canal:{code}:101"]
-    assert (result.sent, result.skipped) == (1, 1)
+    stanley = [
+        deal(code, 101 + i, title=f"{t} Stanley", price=5000, hashtags=TOOLS)
+        for i, t in enumerate(["Taladro percutor", "Sierra circular"])
+    ]
+    meters = [
+        deal(code, 103, title="AstroAI Digital Multimeter", price=900),
+        deal(code, 104, title="Multímetro Stanley usado", price=4000),
+        deal(code, 105, title="Multimeter 6000 Counts w/ S&S", price=4000),
+    ]
+    page_ = page(*stanley, *meters)
+    result = run(db, FakeChannel(code, [page_]), topics=STRICT, interests=(METER,))
+    assert [k for k, _, _ in outbox(db)] == [f"canal:{code}:{i}" for i in (101, 102, 103, 104)]
+    assert (result.sent, result.skipped) == (4, 1)
 
 
 def test_duplicate_interest_post_is_not_resent(db: psycopg.Connection) -> None:
@@ -547,13 +634,13 @@ def test_full_interest_cap_holds_a_post_only_the_interest_brings(db: psycopg.Con
     assert (result.sent, result.held) == (0, 1)
 
 
-def test_full_interest_cap_holds_a_cheap_casillero_post(db: psycopg.Connection) -> None:
-    """Por casillero a US$9 solo la saca el interés: sin cupo en él, espera al resumen."""
+def test_full_interest_cap_holds_a_post_without_merit(db: psycopg.Connection) -> None:
+    """A US$9 solo la saca el interés: sin cupo en él, espera al resumen."""
     code = "tg_descuentostech"
     repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
     fill_interest_cap(db, "Multímetro", "ferreteria")
-    meter = deal(code, 101, title="AstroAI Digital Multimeter", price=900, casillero=True)
-    result = run(db, FakeChannel(code, [page(meter)]), interests=(METER,))
+    meter = deal(code, 101, title="AstroAI Digital Multimeter", price=900, hashtags=TOOLS)
+    result = run(db, FakeChannel(code, [page(meter)]), topics=STRICT, interests=(METER,))
     assert (result.sent, result.held) == (0, 1)
 
 

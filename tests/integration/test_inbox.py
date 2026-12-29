@@ -92,9 +92,20 @@ def run(
     db: psycopg.Connection,
     batches: list[list[Update]],
     sources: Mapping[str, Source] | None = None,
+    *,
+    forum_topics: bool = False,
 ) -> tuple[int, FakeTelegram]:
     tg = FakeTelegram(batches)
-    n = process_inbox(db, tg, OWNER, CHAT, T, sources=sources or load_all(), interests=SEED)
+    n = process_inbox(
+        db,
+        tg,
+        OWNER,
+        CHAT,
+        T,
+        forum_topics=forum_topics,
+        sources=sources or load_all(),
+        interests=SEED,
+    )
     return n, tg
 
 
@@ -278,7 +289,7 @@ def test_status_command_replies_with_pre(db: psycopg.Connection) -> None:
 
 def test_temas_creates_missing_topics_once(db: psycopg.Connection) -> None:
     repo.save_topic(db, "errores", "🚨 Errores de precio", 7)  # ya existía
-    _, tg = run(db, [[msg(1, "/temas")]])
+    _, tg = run(db, [[msg(1, "/temas")]], forum_topics=True)
     names = [name for _, name in tg.created]
     assert len(names) == 13
     assert all(chat == CHAT for chat, _ in tg.created)
@@ -287,9 +298,16 @@ def test_temas_creates_missing_topics_once(db: psycopg.Connection) -> None:
     assert len(threads) == 14
     assert threads["errores"] == 7
     assert "Creé 13 temas" in replies(db)[0]
-    _, again = run(db, [[msg(2, "/temas")]])
+    _, again = run(db, [[msg(2, "/temas")]], forum_topics=True)
     assert again.created == []
     assert "ya existen" in replies(db)[1]
+
+
+def test_temas_creates_nothing_while_topics_are_off(db: psycopg.Connection) -> None:
+    _, tg = run(db, [[msg(1, "/temas")]])
+    assert tg.created == []
+    (reply,) = replies(db)
+    assert "apagados" in reply and "forum_topics" in reply
 
 
 def _auto_and_manual(db: psycopg.Connection) -> tuple[int, int]:

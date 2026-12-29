@@ -34,10 +34,12 @@ from discountz.domain.interests import (
     MAX_TERM_CHARS,
     MAX_TERMS,
     Interest,
+    Words,
     compile_interest,
     interest_key,
     term_problem,
 )
+from discountz.domain.merit import Brand, MeritRules, compile_brand, compile_phrase
 from discountz.domain.model import normalize_title
 from discountz.domain.money import Currency
 from discountz.domain.params import CategoryParams, GlobalParams
@@ -249,12 +251,18 @@ class _Cards(_Strict):
     daily_per_source: NonNeg = 50
 
 
+class _Telegram(_Strict):
+    forum_topics: bool = False
+
+
 class _Ebay(_Strict):
     ship_to_zip: Annotated[str, Field(pattern=r"^[0-9]{5}$")] = "33166"
     items_per_partition: Annotated[int, Field(ge=1, le=200)] = 75
     max_items: Pos = 150_000
     min_feedback_pct: Annotated[int, Field(ge=0, le=100)] = 98
     min_feedback_score: NonNeg = 100
+    interest_only: bool = True
+    min_card_usd: NonNeg = 5000
     excluded_roots: list[Pos] = Field(default_factory=list)
 
 
@@ -271,6 +279,7 @@ class _Params(_Strict):
     crawl: dict[str, _Crawl] = Field(default_factory=dict)
     channels: _Channels = Field(default_factory=_Channels)
     cards: _Cards = Field(default_factory=_Cards)
+    telegram: _Telegram = Field(default_factory=_Telegram)
     ebay: _Ebay = Field(default_factory=_Ebay)
     mercadolibre: _Meli = Field(default_factory=_Meli)
 
@@ -284,6 +293,8 @@ class EbayParams:
     max_items: int = 150_000
     min_feedback_pct: int = 98
     min_feedback_score: int = 100
+    interest_only: bool = True  # sin un interés no sale en tarjeta (ADR 0023)
+    min_card_usd: int = 5000  # centavos: precio mínimo de la tarjeta
     excluded_roots: frozenset[int] = frozenset()
 
 
@@ -307,6 +318,7 @@ class AppParams:
     ebay: EbayParams = EbayParams()
     meli: MeliParams = MeliParams()
     daily_cards: int = 50  # tarjetas por fuente al día; el resto va al resumen (ADR 0012)
+    forum_topics: bool = False  # el grupo tiene Temas: cada oferta va al suyo
 
 
 def _days(n: int) -> timedelta:
@@ -427,12 +439,15 @@ def load_params(path: Path = PARAMS_PATH) -> AppParams:
         ),
         channel_interval=timedelta(minutes=raw.channels.interval_min),
         daily_cards=raw.cards.daily_per_source,
+        forum_topics=raw.telegram.forum_topics,
         ebay=EbayParams(
             ship_to_zip=raw.ebay.ship_to_zip,
             items_per_partition=raw.ebay.items_per_partition,
             max_items=raw.ebay.max_items,
             min_feedback_pct=raw.ebay.min_feedback_pct,
             min_feedback_score=raw.ebay.min_feedback_score,
+            interest_only=raw.ebay.interest_only,
+            min_card_usd=raw.ebay.min_card_usd,
             excluded_roots=frozenset(raw.ebay.excluded_roots),
         ),
         meli=MeliParams(max_items=raw.mercadolibre.max_items),
@@ -504,11 +519,25 @@ class _ChannelRule(_Strict):
     words: Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
 
 
+class _Floor(_Strict):
+    usd: Pos  # centavos
+    cop: Pos
+
+
+class _Merit(_Strict):
+    brand_cards: Pos
+    brands: list[str | list[str]]  # una marca con varias formas de escribirse va en su lista
+    unusable: list[str]
+    excluded: list[str]
+    min_price: dict[str, _Floor]  # `default` y los temas con otro piso
+
+
 class _Topics(_Strict):
     topics: dict[str, _Topic]
     intentional_otros: list[str] = Field(default_factory=list)
     rules: list[_Rule]
     channel_rules: list[_ChannelRule] = Field(default_factory=list)
+    merit: _Merit
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,7 +545,44 @@ class Topics:
     params: Mapping[str, TopicParams]  # en el orden de TOPIC_CODES
     rules: tuple[TopicRule, ...]
     intentional_otros: frozenset[str]  # «fuente:/ruta/» normalizada
-    channel_rules: tuple[ChannelRule, ...] = ()  # tema de las ofertas de canales
+    channel_rules: tuple[ChannelRule, ...]  # tema de las ofertas de canales
+    merit: MeritRules  # qué oferta de canal vale una tarjeta (ADR 0023)
+
+
+def _brands(raw: Sequence[str | list[str]], where: str) -> tuple[Brand, ...]:
+    brands = tuple(compile_brand([b] if isinstance(b, str) else b) for b in raw)
+    seen: set[Words] = set()
+    for name in (n for b in brands for n in b):
+        if not name or name in seen:
+            raise ConfigError(f"{where}: «{' '.join(name)}» está vacía o repetida")
+        seen.add(name)
+    return brands
+
+
+def _phrases(raw: Sequence[str], where: str) -> tuple[Words, ...]:
+    phrases = tuple(compile_phrase(p) for p in raw)
+    if () in phrases:  # coincidiría con todo
+        raise ConfigError(f"{where}: hay una frase sin letras ni números")
+    return phrases
+
+
+def _merit_rules(raw: _Merit, where: str) -> MeritRules:
+    floors = {
+        topic: MappingProxyType({Currency.USD: f.usd, Currency.COP: f.cop})
+        for topic, f in raw.min_price.items()
+    }
+    default = floors.pop("default", None)
+    if default is None:
+        raise ConfigError(f"{where}.min_price: falta `default`")
+    if unknown := sorted(set(floors) - set(TOPIC_CODES)):
+        raise ConfigError(f"{where}.min_price: tema desconocido «{unknown[0]}»")
+    return MeritRules(
+        min_price=MappingProxyType({c: floors.get(c, default) for c in TOPIC_CODES}),
+        brands=_brands(raw.brands, f"{where}.brands"),
+        unusable=_phrases(raw.unusable, f"{where}.unusable"),
+        excluded=_phrases(raw.excluded, f"{where}.excluded"),
+        brand_cards=raw.brand_cards,
+    )
 
 
 def load_topics(path: Path = TOPICS_PATH) -> Topics:
@@ -564,7 +630,13 @@ def load_topics(path: Path = TOPICS_PATH) -> Topics:
             if other != cr.topic:
                 raise ConfigError(f"{path.name}:channel_rules.{i}: «{term}» ya está en {other}")
         channel_rules.append(ChannelRule(cr.topic, words))
-    return Topics(MappingProxyType(params), tuple(rules), frozenset(otros), tuple(channel_rules))
+    return Topics(
+        MappingProxyType(params),
+        tuple(rules),
+        frozenset(otros),
+        tuple(channel_rules),
+        _merit_rules(raw.merit, f"{path.name}:merit"),
+    )
 
 
 class _Interest(_Strict):
@@ -584,7 +656,7 @@ class _Interests(_Strict):
 @dataclass(frozen=True, slots=True)
 class InterestsConfig:
     daily_cards_per_interest: int  # tarjetas por interés al día de Bogotá (spec del perfil §3.3)
-    seeds: tuple[Interest, ...]  # en el orden del archivo: desempata a igual largo de término
+    seeds: tuple[Interest, ...]  # en el orden del archivo, el de /interes
 
 
 def load_interests(path: Path = INTERESTS_PATH) -> InterestsConfig:

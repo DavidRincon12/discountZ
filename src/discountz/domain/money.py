@@ -45,6 +45,7 @@ def to_minor(value: Decimal, currency: Currency) -> int:
 
 _PREFIX_RE = re.compile(r"^(?:US)?\$?\s*")
 _NUMBER_RE = re.compile(r"^\d[\d.,]*$")
+_MAX_DIGITS = 12  # más es un número de serie o basura, y no cabe en `Decimal` ni en la BD
 
 
 def parse_price(text: str, currency: Currency) -> int:
@@ -59,6 +60,8 @@ def parse_price(text: str, currency: Currency) -> int:
         raise ParseError("bad_price")
     integer, decimals = _split_decimals(raw)
     digits = _ungroup(integer)
+    if len(digits) > _MAX_DIGITS:
+        raise ParseError("bad_price")
     value = Decimal(f"{digits}.{decimals}") if decimals else Decimal(digits)
     minor = to_minor(value, currency)
     if minor <= 0:

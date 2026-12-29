@@ -283,15 +283,14 @@ class Collector:
         refs = [ListingRef(r.code, c.external_id) for c in items]
         outcomes = r.source.fetch_listings(self.ctx(r), refs)
         ok = True
+        stale = False  # agotado o retirado: la tienda respondió bien, solo hay que cambiarlo
         for c, out in zip(items, outcomes, strict=True):
             if isinstance(out, ListingFailed):
                 self.on_error(r, out.error)
                 ok = False
-            elif (
-                not isinstance(out, ListingFound)
-                or out.offer.price is None
-                or not c.in_range(out.offer.price.minor)
-            ):
+            elif not isinstance(out, ListingFound) or out.offer.price is None:
+                stale = True
+            elif not c.in_range(out.offer.price.minor):
                 ok = False
         r.canary_ok = ok
         if not ok:  # fuera de rango: posible cambio de formato ⇒ cuarentena (spec §4.7)
@@ -300,7 +299,8 @@ class Collector:
         db.record_canary(self.conn, r.code, ok, self.now)
         if half_open:
             self.breaker_event(r, BreakerEvent.PROBE_OK if ok else BreakerEvent.PROBE_FAIL)
-        event(log, "canary", source=r.code, status="ok" if ok else "out_of_range")
+        status = "out_of_range" if not ok else "stale" if stale else "ok"
+        event(log, "canary", source=r.code, status=status)
 
     def _listings(self, r: SourceRun, listing_ids: Sequence[int]) -> None:
         refs_by_id = db.listing_refs(self.conn, listing_ids)
@@ -391,16 +391,7 @@ class Collector:
             else:
                 db.activate_watch(self.conn, watch.id, listing_id)
                 text = _follow_reply(watch.id, title, offer)
-            db.enqueue(
-                self.conn,
-                "reply",
-                text,
-                priority=1,
-                dedup_key=f"follow:{watch.id}",
-                now=self.now,
-                ttl=REPLY_TTL,
-                reply_to_message_id=watch.reply_to_message_id,
-            )
+            self._answer(watch, text)
 
         self.process_offer(
             r, out.offer, "detail", category=watch.requested_category, on_listing=attach
@@ -410,19 +401,28 @@ class Collector:
         if not_found and watch.consecutive_not_found + 1 >= GONE_AFTER:
             with self.conn.transaction():
                 db.delete_watch(self.conn, watch.id)
-                db.enqueue(
-                    self.conn,
-                    "reply",
+                self._answer(
+                    watch,
                     f"No encontré el producto de p{watch.id} en {source_name(r.code)}; "
                     "lo dejé de seguir.",
-                    priority=1,
-                    dedup_key=f"follow:{watch.id}",
-                    now=self.now,
-                    ttl=REPLY_TTL,
-                    reply_to_message_id=watch.reply_to_message_id,
                 )
             return
         self._reschedule(r, watch, failed=not not_found, not_found=not_found)
+
+    def _answer(self, watch: db.WatchRow, text: str) -> None:
+        """Cierra un `/seguir`. Un seguimiento automático no lo pidió David: va en silencio."""
+        if watch.auto:
+            return
+        db.enqueue(
+            self.conn,
+            "reply",
+            text,
+            priority=1,
+            dedup_key=f"follow:{watch.id}",
+            now=self.now,
+            ttl=REPLY_TTL,
+            reply_to_message_id=watch.reply_to_message_id,
+        )
 
     def _search(self, r: SourceRun, search_id: int) -> None:
         row = db.get_search(self.conn, search_id)

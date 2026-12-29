@@ -20,10 +20,11 @@ from discountz.domain.topics import TopicParams
 STABLE_FOR = timedelta(hours=24)  # un precio pasa a «habitual» tras 24 h…
 MIN_READS = 2  # …y al menos 2 lecturas
 WARMUP = timedelta(days=3)  # observación mínima para alertar una bajada de la publicación
-COOLDOWN = timedelta(hours=72)
-# La mediana del modelo no converge al precio nuevo como el «antes»: sin bajar más, la misma
-# publicación no vuelve a alertar por §4.2 en este plazo (spec de eBay §4.2).
-MODEL_REALERT = timedelta(days=30)
+# Con menos historia, una caída enorme suele ser un «antes» inflado: sale como bajada (ADR 0023).
+ERROR_WARMUP = timedelta(days=14)
+# Sin bajar más, la misma publicación no vuelve a alertar en este plazo: ni una rebaja que se
+# repite cada semana (ADR 0023) ni la misma distancia a la mediana del modelo (spec de eBay §4.2).
+COOLDOWN = timedelta(days=30)
 MAX_MIN_DAYS = 90
 MIN_WINDOW = timedelta(days=MAX_MIN_DAYS)  # el mínimo de precios estables vence a los 90 días
 # Una caída mayor contra la mediana del modelo casi nunca es un error de precio: es un anuncio que
@@ -145,11 +146,14 @@ def _candidate(
     if now - state.first_seen_at < WARMUP or (floors and not _worth(u, obs.price, glob)):
         return None
     drop_bp = (u - p) * 10_000 // u
-    kind: AlertKind | None = None
+    lowest = _min_seen(state, now)
+    if drop_bp < topic.t_bp or (lowest is not None and p >= lowest):
+        return None
+    kind: AlertKind | None = AlertKind.CATALOG_DROP
     if drop_bp >= topic.g_bp:
         kind = _price_error(obs)
-    elif drop_bp >= topic.t_bp and ((lowest := _min_seen(state, now)) is None or p < lowest):
-        kind = AlertKind.CATALOG_DROP
+        if kind is not None and now - state.first_seen_at < ERROR_WARMUP:
+            kind = AlertKind.CATALOG_DROP
     if kind is None or _cooling(state, p, now, glob):
         return None
     days = min(MAX_MIN_DAYS, (now - state.first_seen_at).days)
@@ -184,19 +188,13 @@ def _min_seen(state: CatalogState, now: datetime) -> int | None:
     return state.min_seen_minor
 
 
-def _cooling(
-    state: CatalogState | None,
-    p: int,
-    now: datetime,
-    glob: GlobalParams,
-    window: timedelta = COOLDOWN,
-) -> bool:
-    """Ya alertó dentro de `window` (72 h por defecto) y el precio no mejoró lo suficiente."""
+def _cooling(state: CatalogState | None, p: int, now: datetime, glob: GlobalParams) -> bool:
+    """Ya alertó dentro de `COOLDOWN` y el precio no mejoró lo suficiente."""
     return (
         state is not None
         and state.last_alert_at is not None
         and state.last_alert_minor is not None
-        and now - state.last_alert_at < window
+        and now - state.last_alert_at < COOLDOWN
         and p * 10_000 > state.last_alert_minor * (10_000 - glob.improve_bp)
     )
 
@@ -243,6 +241,6 @@ def model_candidate(
         kind = _price_error(obs)
     elif drop_bp >= topic.t_bp:
         kind = AlertKind.MODEL_LOW
-    if kind is None or _cooling(state, p, now, glob, MODEL_REALERT):
+    if kind is None or _cooling(state, p, now, glob):
         return None
     return CatalogCandidate(kind, obs.price, Money(median, obs.price.currency), drop_bp, 0)

@@ -23,8 +23,8 @@ jump_window_d = 7
 gap_before_d = 7
 min_abs_cop = 10000
 min_abs_usd = 500
-# Calidad de las ofertas (2026-10-22): el «antes» del rastreo y lo que llega por casillero cuestan
-# al menos esto, y el rastreo exige este ahorro (los seguimientos siguen con min_abs).
+# Calidad de las ofertas (2026-10-22): el «antes» del rastreo cuesta al menos esto y exige este
+# ahorro (los seguimientos siguen con min_abs; el piso de los canales está en config/topics.toml).
 # Las semillas de Mercado Libre no bajan de 100.000: es el piso de su índice (migración 0018).
 min_price_cop = 100000
 min_price_usd = 1000
@@ -376,6 +376,11 @@ interval_min = 3
 [cards]
 daily_per_source = 50
 
+# `true` solo si el grupo tiene Temas: cada oferta va al suyo (`/temas` los crea), el error de
+# precio repite una línea en su categoría y se avisa si falta uno. Apagado, todo va a un chat.
+[telegram]
+forum_topics = false
+
 # Rastreo de catálogo (spec del rastreo §2.3): separado del presupuesto de /seguir. Una corrida
 # por hora; `max_per_run` ≈ tope de 24 h / 24. `hot_share_bp`: parte para la capa caliente.
 [crawl.exito]
@@ -508,6 +513,8 @@ items_per_partition = 75       # publicaciones mejor posicionadas por categoría
 max_items = 150000             # tope de publicaciones guardadas
 min_feedback_pct = 98
 min_feedback_score = 100
+interest_only = true           # en tarjeta solo lo que coincide con un interés (ADR 0023)
+min_card_usd = 5000            # centavos: y desde US$50, que por casillero lo barato no rinde
 # Raíces fuera: coleccionables, arte, servicios, boletas, bienes raíces y tarjetas regalo.
 excluded_roots = [1, 99, 237, 260, 316, 550, 870, 1305, 3252, 10542, 11116, 20081, 45100, 64482, 172008]
 

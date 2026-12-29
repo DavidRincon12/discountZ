@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from discountz.domain.catalog import CatalogState
 from discountz.domain.evaluate import AlertRecord, ListingState
 from discountz.domain.health import BreakerState, HourStat
+from discountz.domain.merit import Brand
 from discountz.domain.model import AlertKind, ListingRef, Maturity, Offer, SearchSpec, SellerClass
 from discountz.domain.money import Currency, Money
 from discountz.domain.scheduling import Event, PlanInput, SearchDue, SourceBudget, WatchDue
@@ -1192,17 +1193,18 @@ class WatchRow:
     reply_to_message_id: int | None
     consecutive_failures: int
     consecutive_not_found: int
+    auto: bool  # lo creó un lead, no David
 
 
 _WATCH_COLS = (
     "id, source, listing_id, pending_ref, requested_category, target_price_minor, target_set_at,"
-    " reply_to_message_id, consecutive_failures, consecutive_not_found"
+    " reply_to_message_id, consecutive_failures, consecutive_not_found, origin = 'auto'"
 )
 
 
 def _watch(row: tuple[Any, ...]) -> WatchRow:
     return WatchRow(
-        int(row[0]), row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9]
+        int(row[0]), row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10]
     )
 
 
@@ -2336,6 +2338,7 @@ class RecentPost:
     price_minor: int
     currency: str
     coupon: str | None
+    seen_at: datetime
 
 
 def get_channel_cursor(conn: psycopg.Connection, code: str) -> ChannelCursor | None:
@@ -2371,16 +2374,34 @@ def save_channel_cursor(
     )
 
 
-def recent_channel_posts(conn: psycopg.Connection, since: datetime) -> list[RecentPost]:
-    """Originales desde `since`, en tarjeta o en el resumen (ni los duplicados ni las marcadas)."""
+def similar_channel_posts(
+    conn: psycopg.Connection, currency: str, price_minor: int, since: datetime
+) -> list[RecentPost]:
+    """Originales desde `since`, en tarjeta o en el resumen (ni los duplicados ni las marcadas),
+    que podrían ser la misma oferta: `price_minor` a ± 10 % del suyo. La ventana entera es
+    egress de más."""
     rows = conn.execute(
-        """SELECT channel || ':' || post_id, title_norm, price_minor, currency, coupon
+        """SELECT channel || ':' || post_id, title_norm, price_minor, currency, coupon, seen_at
              FROM discountz.channel_post
-            WHERE seen_at >= %s AND duplicate_of IS NULL AND NOT baseline
+            WHERE seen_at >= %(since)s AND duplicate_of IS NULL AND NOT baseline
+              AND currency = %(currency)s
+              AND %(price)s::bigint * 100 BETWEEN price_minor * 90 AND price_minor * 110
             ORDER BY seen_at, channel, post_id""",
-        (since,),
+        {"since": since, "currency": currency, "price": price_minor},
     ).fetchall()
-    return [RecentPost(r[0], r[1], int(r[2]), r[3], r[4]) for r in rows]
+    return [RecentPost(r[0], r[1], int(r[2]), r[3], r[4], r[5]) for r in rows]
+
+
+def count_brand_posts(conn: psycopg.Connection, topic: str, brand: Brand, since: datetime) -> int:
+    """Originales de `topic` desde `since` con la marca en el título, por palabras enteras."""
+    row = _one(
+        conn,
+        """SELECT count(*) FROM discountz.channel_post
+            WHERE seen_at >= %s AND duplicate_of IS NULL AND NOT baseline AND topic = %s
+              AND ' ' || title_norm || ' ' LIKE ANY(%s)""",
+        (since, topic, [f"% {' '.join(name)} %" for name in brand]),
+    )
+    return int(row[0]) if row else 0
 
 
 def channel_post_ids(conn: psycopg.Connection, code: str, post_ids: Sequence[int]) -> set[int]:
@@ -2412,8 +2433,8 @@ def insert_channel_post(
 ) -> bool:
     """Registra la publicación; `False` si ya estaba (relectura de una página).
 
-    `baseline`: vista y nunca enviada (primera lectura de un feed sin orden de ids, o lo que no
-    compensa por casillero); no cuenta como original para los duplicados.
+    `baseline`: vista y nunca enviada (primera lectura de un feed sin orden de ids, o sin mérito,
+    ADR 0023); no cuenta como original para los duplicados ni para el tope de su marca.
     """
     cur = conn.execute(
         """INSERT INTO discountz.channel_post (channel, post_id, published_at, title_norm,

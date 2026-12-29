@@ -143,7 +143,7 @@ def deps(
         sources=load_all(),
         http=http,
         telegram=TelegramClient(SecretStr(TOKEN), tg),
-        params=load_params(),
+        params=replace(load_params(), forum_topics=True),  # las tarjetas van a su tema
         canaries=load_canaries(),
         settings=settings,
         holder="local:test",
@@ -316,6 +316,33 @@ def test_price_drop_marks_hot_and_next_plan_prioritizes_it(conn: psycopg.Connect
     plan = plan_run(inp, later)
     assert plan["exito"][0].kind == "hot"
     assert lid in plan["exito"][0].payload_ids
+
+
+@pytest.mark.parametrize(
+    ("told", "answer", "health", "notice"),
+    [
+        ("healthy", jresp([], 403), "blocked", "bloqueada por la tienda"),
+        ("degraded", jresp([], 403), "blocked", None),
+        ("broken", pan_detail(149_000, 199_000), "healthy", "recuperada"),
+        ("healthy", pan_detail(149_000, 199_000), "healthy", None),
+    ],
+)
+def test_health_is_told_only_when_a_source_falls_or_recovers(
+    conn: psycopg.Connection, told: str, answer: HttpResponse, health: str, notice: str | None
+) -> None:
+    """Pasar de degradada a bloqueada no pide nada nuevo: el resumen diario ya lo cuenta."""
+    seed(conn, "panamericana", PAN_SKU, 149_000, 199_000)
+    conn.execute(
+        "UPDATE discountz.source SET health = %s, notified_health = %s WHERE code = 'panamericana'",
+        (told, told),
+    )
+    tg = telegram()
+    run_cycle(deps(conn, {"panamericana": FakeHttp({PAN_FETCH: answer})}, tg), T)
+    row = conn.execute("SELECT health FROM discountz.source WHERE code = 'panamericana'").fetchone()
+    assert row == (health,)
+    texts = sent(tg)
+    assert len(texts) == (0 if notice is None else 1)
+    assert notice is None or notice in texts[0]
 
 
 def test_lease_taken_returns_skipped_locked(conn: psycopg.Connection) -> None:
