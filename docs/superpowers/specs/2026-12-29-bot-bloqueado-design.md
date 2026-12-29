@@ -60,11 +60,11 @@ pudo cambiar) ni cambiar qué canales se leen (David lo dejó igual).
   una semana sin mensajes y otro bot trae su propia numeración. Si llegan ids más de 10 por debajo
   del pedido (`RESTART_GAP`, el margen del servidor de Telegram), se sigue la numeración nueva
   (`db.restart_offset`, aviso `offset_restarted` en el log). Sin esto, los comandos se ignoraban para
-  siempre y el ciclo releía los mismos 20 segundos.
+  siempre y cada ciclo gastaba sus 20 segundos de bandeja releyendo los mismos mensajes.
 
 ## 5. Pruebas
 
 Cliente: 401 y 403. Entrega: la cola queda intacta y se entrega al volver el acceso; un mensaje mal
 armado solo gasta su propio intento. Bandeja: una numeración menor se aplica y no se relee; una
-reentrega del mismo mensaje sigue sin efecto. Ciclo: rojo una vez al día. En producción: `setup-bot` desde la
-rama confirma qué responde Telegram.
+reentrega del mismo mensaje sigue sin efecto. Ciclo: rojo una vez al día. En producción: `setup-bot`
+desde la rama confirma qué responde Telegram.

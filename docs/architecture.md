@@ -129,7 +129,7 @@ Dinero en `bigint` de unidad menor (COP exponente 0, USD exponente 2), porcentaj
 2. **Costo**: $0 (Actions público, Supabase free < 500 MB).
 3. **Frescura**: latencia de alerta ~5-8 min (disparo externo, modo caliente).
 4. **Seguridad**: repo y logs públicos sin secretos ni datos personales; mínimo privilegio en BD; Telegram solo del dueño.
-5. **Robustez**: cada fuente aislada (breaker persistido); outbox y bandeja idempotentes.
+5. **Robustez**: cada fuente aislada (breaker persistido); outbox y bandeja idempotentes; si el bot no puede escribir en el grupo, la cola espera sin sumar intentos y el ciclo sale en rojo una vez al día.
 6. **Mantenibilidad**: dominio puro con TDD; agregar una tienda no toca `domain/` ni `app/`.
 
 ## Riesgos y deuda técnica
