@@ -31,7 +31,7 @@ from discountz.domain.segments import (
     apply_sample,
 )
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 CONNECT_TIMEOUT_S = 10
 LEASE_TTL = "16 minutes"
 STUCK_SENDING = timedelta(minutes=10)
@@ -582,6 +582,34 @@ def defer_outbox(conn: psycopg.Connection, outbox_id: int, not_before: datetime)
             WHERE id = %s""",
         (not_before, outbox_id),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class DiscordRow:
+    id: int
+    body_html: str
+    reply_markup: dict[str, Any] | None
+    silent: bool
+    created_at: datetime
+    card: dict[str, Any] | None
+
+
+def discord_pending(conn: psycopg.Connection, limit: int, now: datetime) -> list[DiscordRow]:
+    """Ofertas y resúmenes vigentes que no han salido por Discord, estén como estén en Telegram."""
+    rows = conn.execute(
+        """SELECT id, body_html, reply_markup, silent, created_at, card
+             FROM discountz.outbox
+            WHERE discord_at IS NULL AND purpose IN ('alert', 'digest')
+              AND expires_at > %(now)s AND not_before <= %(now)s
+            ORDER BY priority, id
+            LIMIT %(limit)s""",
+        {"now": now, "limit": limit},
+    ).fetchall()
+    return [DiscordRow(*row) for row in rows]
+
+
+def mark_discord(conn: psycopg.Connection, outbox_id: int, now: datetime) -> None:
+    conn.execute("UPDATE discountz.outbox SET discord_at = %s WHERE id = %s", (now, outbox_id))
 
 
 def recover_outbox(conn: psycopg.Connection, now: datetime) -> int:
