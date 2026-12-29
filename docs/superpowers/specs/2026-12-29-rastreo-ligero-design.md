@@ -63,9 +63,9 @@ Costo: un interés nuevo de `/interes` empieza su histórico el día que se agre
 `db.source_health` trae en una fila lo que decide la salud: salud actual, último aviso, canario, búsquedas vacías y las sumas de 24 y 6 horas (`HealthWindow`). `classify_health` recibe esas sumas en lugar de 24 filas. Los umbrales no cambian.
 
 ### 4.4 Plan del ciclo
-`load_plan_input` recibe qué tiendas tienen canario. Una sin canario solo entra al plan mientras su breaker se recupera (`trips` > 0), que es cuando esa corrida sirve: lo cierra, lo limpia a las 24 h y actualiza la salud. Los seguimientos, búsquedas, confirmaciones y productos calientes de una fuente con el breaker abierto no se piden a la base: el plan ya los descartaba.
+`load_plan_input` recibe qué tiendas tienen canario. Una sin canario solo entra al plan mientras se recupera (`trips` > 0, o su salud no es `healthy`), que es cuando esa corrida sirve: cierra el breaker, lo limpia a las 24 h y actualiza la salud. Los seguimientos, búsquedas, confirmaciones y productos calientes de una fuente con el breaker abierto no se piden a la base: el plan ya los descartaba.
 
-La corrida vacía tenía un efecto que alguien podía necesitar: ponía en cero, cada 2 minutos, las fallas que el rastreo iba anotando. Sin ella, tres páginas ilegibles sueltas en una hora abrirían el breaker de Alkosto o eBay. Por eso una página que se lee bien después de una ilegible pasa a cortar la racha, como ya hacía con los cortes de red.
+La corrida vacía tenía un efecto que alguien podía necesitar: ponía en cero, cada 2 minutos, las fallas que el rastreo iba anotando. Sin ella, tres páginas ilegibles sueltas en una hora abrirían el breaker de Alkosto o eBay. Por eso una página que se lee bien corta toda racha que el breaker traiga anotada, sea de páginas ilegibles o de cortes de red, de esta corrida o de la anterior.
 
 ### 4.5 Slickdeals
 La tarea `feed` lee de una vez todas las búsquedas activas de la fuente, vencidas o no, y las reprograma juntas a la misma hora. Quedan ~48 lecturas al día.

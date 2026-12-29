@@ -6,7 +6,7 @@ Reglas: transacciones cortas con `with conn.transaction()` y nunca HTTP dentro d
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from discountz.domain.catalog import MIN_READS, STABLE_FOR, CatalogState
 from discountz.domain.evaluate import AlertRecord, ListingState
-from discountz.domain.health import BreakerState, HealthWindow, HourStat
+from discountz.domain.health import BreakerState, HealthWindow, HourStat, effective_state
 from discountz.domain.merit import Brand
 from discountz.domain.model import AlertKind, ListingRef, Maturity, Offer, SearchSpec, SellerClass
 from discountz.domain.money import Currency, Money
@@ -1732,12 +1732,12 @@ def load_plan_input(
     now: datetime,
     budgets: Mapping[str, SourceBudget],
     events: Sequence[Event],
-    cycle: timedelta,
+    canaries: Container[str],
 ) -> PlanInput:
-    """Lee lo vencido y el estado de las fuentes activas para `plan_run`."""
-    del cycle  # el intervalo efectivo se aplica al reprogramar (next_check_at)
+    """Lee lo vencido y el estado de las fuentes activas para `plan_run`. `canaries` dice qué
+    tiendas tienen un canario configurado."""
     sources = conn.execute(
-        """SELECT code, kind, ramp_until, canary_checked_at FROM discountz.source
+        """SELECT code, kind, ramp_until, canary_checked_at, health FROM discountz.source
             WHERE enabled"""
     ).fetchall()
     enabled = [r[0] for r in sources if r[0] in budgets]
@@ -1750,16 +1750,18 @@ def load_plan_input(
         if source in budgets:
             usage[budgets[source].group] += int(total)
     breakers = {k: v for k, v in load_breakers(conn).items() if k in enabled}
+    # Con el breaker abierto el plan lo descarta todo: ni se pide (ADR 0024).
+    live = [k for k, b in breakers.items() if effective_state(b, now) != "open"]
     paused_row = _one(conn, "SELECT discovery_paused FROM discountz.bot_state WHERE id = 1")
     pending = conn.execute(
         """SELECT source, id FROM discountz.listing
             WHERE pending_confirmation_at IS NOT NULL AND source = ANY(%s)""",
-        (enabled,),
+        (live,),
     ).fetchall()
     hot = conn.execute(
         """SELECT source, id FROM discountz.listing
             WHERE hot_until > %s AND source = ANY(%s) ORDER BY hot_until DESC""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
     watches = conn.execute(
         """SELECT id, source, listing_id, status = 'pending', target_price_minor IS NOT NULL,
@@ -1767,18 +1769,26 @@ def load_plan_input(
              FROM discountz.watch
             WHERE status IN ('pending', 'active') AND next_check_at <= %s
               AND source = ANY(%s)""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
     searches = conn.execute(
         """SELECT s.id, s.source, src.kind, s.next_run_at
              FROM discountz.search s JOIN discountz.source src ON src.code = s.source
             WHERE s.enabled AND s.next_run_at <= %s AND s.source = ANY(%s)""",
-        (now, enabled),
+        (now, live),
     ).fetchall()
-    canaries = [
-        r[0]
-        for r in sources
-        if r[0] in enabled and r[1] == "store" and (r[3] is None or now - r[3] >= CANARY_EVERY)
+    # Sin canario la corrida no lee nada: solo hace falta mientras la tienda se recupera, para
+    # cerrar su breaker y volver a calcular su salud.
+    canaries_due = [
+        code
+        for code, kind, _, checked_at, health in sources
+        if kind == "store"
+        and code in breakers
+        and (
+            checked_at is None or now - checked_at >= CANARY_EVERY
+            if code in canaries
+            else breakers[code].trips > 0 or health != "healthy"
+        )
     ]
     return PlanInput(
         budgets={k: v for k, v in budgets.items() if k in enabled},
@@ -1788,7 +1798,7 @@ def load_plan_input(
         events=tuple(events),
         discovery_paused=bool(paused_row and paused_row[0]),
         pending_confirmations=[(r[0], int(r[1])) for r in pending],
-        canaries_due=canaries,
+        canaries_due=canaries_due,
         watches=[
             WatchDue(
                 int(r[0]), r[1], r[2], bool(r[3]), bool(r[4]), r[5], budgets[r[1]].watch_interval

@@ -195,7 +195,7 @@ def _work(deps: CycleDeps, now: datetime, run_id: int, deadline: float) -> Cycle
     conn, params = deps.conn, deps.params
     db.recover_outbox(conn, now)
     updates = _inbox(deps, now)
-    inp = db.load_plan_input(conn, now, params.budgets, params.events, CYCLE)
+    inp = db.load_plan_input(conn, now, params.budgets, params.events, deps.canaries)
     plan = plan_run(inp, now)
     stores = {
         code: src

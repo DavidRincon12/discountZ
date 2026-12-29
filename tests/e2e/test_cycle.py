@@ -25,6 +25,7 @@ from discountz.config import (
     load_params,
     load_topics,
 )
+from discountz.domain.health import BreakerState
 from discountz.domain.interests import compile_interest
 from discountz.domain.money import Currency
 from discountz.domain.scheduling import plan_run
@@ -312,10 +313,41 @@ def test_price_drop_marks_hot_and_next_plan_prioritizes_it(conn: psycopg.Connect
     assert hot == (T + timedelta(hours=2),)
     params = load_params()
     later = T + timedelta(minutes=5)
-    inp = repo.load_plan_input(conn, later, params.budgets, params.events, timedelta(minutes=15))
+    inp = repo.load_plan_input(conn, later, params.budgets, params.events, load_canaries())
     plan = plan_run(inp, later)
     assert plan["exito"][0].kind == "hot"
     assert lid in plan["exito"][0].payload_ids
+
+
+def test_store_without_canary_heals_by_itself(conn: psycopg.Connection) -> None:
+    """Alkosto no tiene canario: el ciclo cierra su breaker al vencer, lo limpia a las 24 h y
+    después no vuelve a abrirle una corrida vacía."""
+    conn.execute(
+        """UPDATE discountz.source
+              SET canary_checked_at = NULL, canary_ok = NULL, health = 'blocked',
+                  notified_health = 'blocked'
+            WHERE code = 'alkosto'"""
+    )
+    conn.execute(  # sin mantenimiento ni resumen en los días que pasan
+        "UPDATE discountz.bot_state SET last_maintenance_on = %(on)s, last_summary_on = %(on)s",
+        {"on": T.date() + timedelta(days=9)},
+    )
+    tripped = BreakerState("open", T, 1, 0, 0, 0, T - timedelta(minutes=30), "blocked")
+    repo.save_breaker(conn, "alkosto", tripped)
+
+    def cycle_at(hours: int) -> tuple[str, str, int, int]:
+        run_cycle(deps(conn, {"alkosto": FakeHttp({})}, telegram()), T + timedelta(hours=hours))
+        row = conn.execute(
+            """SELECT health, breaker, breaker_trips,
+                      (SELECT count(*) FROM discountz.source_hourly_stat WHERE source = code)::int
+                 FROM discountz.source WHERE code = 'alkosto'"""
+        ).fetchone()
+        assert row is not None
+        return row
+
+    assert cycle_at(0) == ("degraded", "closed", 1, 1)
+    assert cycle_at(25) == ("healthy", "closed", 0, 2)
+    assert cycle_at(27) == ("healthy", "closed", 0, 2)  # sin corrida: ninguna hora nueva
 
 
 @pytest.mark.parametrize(

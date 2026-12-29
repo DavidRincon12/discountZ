@@ -475,11 +475,12 @@ class _Run:
 
         Un error pasajero (red, 5xx) repite la misma petición tras una pausa, hasta
         `UNAVAILABLE_TRIES` veces; después la corrida para y la próxima sigue desde esa página.
+        `PARSE_STOP` páginas ilegibles seguidas también la paran. Una lectura buena tras una falla,
+        de esta corrida o de la anterior, se lo dice al breaker: así cuenta solo las seguidas y no
+        las sueltas entre miles.
 
         Con `item`, la petición es de un solo producto o EAN (fuente sembrada): un error propio de
-        ese producto (ilegible, 4xx) lo salta en vez de parar la corrida, `PARSE_STOP` fallas
-        seguidas sí la paran, y una lectura buena tras una falla se lo dice al breaker, que así
-        solo cuenta las fallas seguidas y no las sueltas entre miles de productos.
+        ese producto (ilegible, 4xx) lo salta en vez de parar la corrida.
         """
         for attempt in range(1, UNAVAILABLE_TRIES + 1):
             try:
@@ -511,8 +512,8 @@ class _Run:
                 failed = exc.code not in ("deadline", QUOTA)
                 failed = failed and not isinstance(exc, CredentialUnavailable)
                 raise _Stop("partial", failed=failed) from None
-            if attempt > 1 or (item and self.fail_streak):  # sus fallas ya no son seguidas
-                self.breaker_event(BreakerEvent.OK)
+            if self.breaker.consecutive_unavailable or self.breaker.consecutive_parse:
+                self.breaker_event(BreakerEvent.OK)  # sus fallas ya no son seguidas
             self.fail_streak = 0
             self.ok_pages += 1
             return result

@@ -511,6 +511,31 @@ def test_crawl_single_parse_error_is_skipped(db: psycopg.Connection) -> None:
     assert set(repo.load_catalog_states(db, "exito", ["1000", "1001", "1002"])) == {"1000", "1002"}
 
 
+def test_scattered_illegible_pages_do_not_open_the_breaker(db: psycopg.Connection) -> None:
+    """Tres páginas ilegibles seguidas son un cambio de formato; sueltas entre buenas, no."""
+    src = FakeCatalog(
+        {"C:/1/": [page_of(1, i) for i in range(6)]}, errors={("C:/1/", p) for p in (0, 2, 4)}
+    )
+    d, _ = deps(db, src, Clock())
+    result = run_crawl(d, T, minutes=60)
+    assert (result.status, result.items) == ("ok", 3)
+    breaker = repo.load_breakers(db)["exito"]
+    assert (breaker.state, breaker.consecutive_parse) == ("closed", 0)
+
+
+def test_failures_of_a_previous_run_are_not_consecutive(db: psycopg.Connection) -> None:
+    """Una corrida que paró con tres cortes no le deja la cuenta a la siguiente si esa sí lee."""
+    transient = {("C:/1/", 1): 3, ("C:/1/", 3): 2}
+    src = FakeCatalog({"C:/1/": [page_of(1, i) for i in range(5)]}, transient=transient)
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T, minutes=60).status == "partial"
+    assert repo.load_breakers(db)["exito"].consecutive_unavailable == 3
+    d, _ = deps(db, src, Clock())
+    assert run_crawl(d, T + timedelta(hours=1), minutes=60).status == "ok"
+    breaker = repo.load_breakers(db)["exito"]
+    assert (breaker.state, breaker.consecutive_unavailable) == ("closed", 0)
+
+
 def test_crawl_retries_a_page_after_a_transient_error(db: psycopg.Connection) -> None:
     """Un corte de segundos en la tienda cortaba la hora entera: el 2026-10-18 y 19 pararon así
     al menos 16 corridas (10 de Olímpica, 5 de Éxito y 1 de Panamericana)."""
