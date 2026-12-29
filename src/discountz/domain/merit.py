@@ -30,7 +30,6 @@ class MeritRules:
     brands: tuple[Brand, ...] = ()
     unusable: tuple[Words, ...] = ()  # no se puede comprar desde Colombia: ni con un interés
     excluded: tuple[Words, ...] = ()  # niños, ropa íntima, fiestas y belleza
-    min_score: int = 0  # votos de la comunidad, si la fuente los da
     brand_cards: int = 0  # tarjetas por marca y tema en 24 h
 
 
@@ -65,10 +64,7 @@ def brand_of(title: str, rules: MeritRules) -> Brand | None:
 
 
 def rejection(post: ChannelPost, topic: str, mode: TopicMode, rules: MeritRules) -> str | None:
-    """Por qué la oferta no vale una tarjeta si no coincide con un interés, o `None`.
-
-    `low_score` va de último: es el único motivo que puede cambiar en la lectura siguiente.
-    """
+    """Por qué la oferta no vale una tarjeta si no coincide con un interés, o `None`."""
     if mode != "card":
         return "topic_off"
     if post.price.minor < rules.min_price.get(topic, {}).get(post.price.currency, 0):
@@ -77,6 +73,4 @@ def rejection(post: ChannelPost, topic: str, mode: TopicMode, rules: MeritRules)
         return "excluded"
     if rules.brands and not post.local and brand_of(post.title, rules) is None:
         return "no_brand"
-    if post.score is not None and post.score < rules.min_score:
-        return "low_score"
     return None

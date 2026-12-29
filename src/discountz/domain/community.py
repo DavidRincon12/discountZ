@@ -44,7 +44,6 @@ class ChannelPost:
     casillero: bool = False
     note: str | None = None  # de qué depende el precio («Pagando con Daviplata») o si es usado
     local: bool = False  # en pesos, de una tienda de Colombia
-    score: int | None = None  # votos de la comunidad (Slickdeals); None: la fuente no los da
 
 
 # Pesos del tema (spec de canales §4.2): cada hashtag (lo escoge quien publica) pesa como el

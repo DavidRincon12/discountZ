@@ -512,7 +512,6 @@ class _Floor(_Strict):
 
 
 class _Merit(_Strict):
-    min_score: NonNeg
     brand_cards: Pos
     brands: list[str | list[str]]  # una marca con varias formas de escribirse va en su lista
     unusable: list[str]
@@ -569,7 +568,6 @@ def _merit_rules(raw: _Merit, where: str) -> MeritRules:
         brands=_brands(raw.brands, f"{where}.brands"),
         unusable=_phrases(raw.unusable, f"{where}.unusable"),
         excluded=_phrases(raw.excluded, f"{where}.excluded"),
-        min_score=raw.min_score,
         brand_cards=raw.brand_cards,
     )
 

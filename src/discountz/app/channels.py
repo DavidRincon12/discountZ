@@ -298,9 +298,8 @@ def _mark(step: _Step, code: str, post: ChannelPost, topic: str) -> None:
 def _discard(
     step: _Step, code: str, post: ChannelPost, topic: str, reason: str, tally: _Tally
 ) -> None:
-    """Sin mérito: queda vista, salvo la que solo espera votos (se mira en la lectura siguiente)."""
-    if reason != "low_score":
-        _mark(step, code, post, topic)
+    """Sin mérito: queda vista y se cuenta por motivo."""
+    _mark(step, code, post, topic)
     tally.skipped += 1
     tally.filtered[reason] += 1
 

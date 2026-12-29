@@ -487,7 +487,6 @@ def test_check_config_fails_on_unknown_topic_mode(
 
 MERIT = """
 [merit]
-min_score = 30
 brand_cards = 2
 brands = ["Nike", ["Levi's", "Levis"]]
 unusable = ["S&S"]
@@ -512,7 +511,7 @@ def test_load_topics_reads_merit(tmp_path: Path) -> None:
     assert merit.brands == (compile_brand(["Nike"]), compile_brand(["Levi's", "Levis"]))
     assert merit.unusable == (compile_phrase("S&S"),)
     assert merit.excluded == (compile_phrase("para niño"),)
-    assert (merit.min_score, merit.brand_cards) == (30, 2)
+    assert merit.brand_cards == 2
     assert merit.min_price["tecnologia"] == {Currency.USD: 1000, Currency.COP: 40_000}
     # Un tema sin piso propio usa `default`.
     assert set(merit.min_price) == set(TOPIC_CODES)

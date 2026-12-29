@@ -14,17 +14,20 @@ reales (1.807 del rastreo en 30 días y 2.461 de canales en 14).
 
 Cada oferta de canal pasa por una lista corta de preguntas de sí o no (`domain/merit.py`), en orden y con
 motivo: se puede comprar desde Colombia, su tema va en tarjeta, cuesta lo mínimo, no es de un grupo
-excluido, es de una marca conocida (salvo que la venda una tienda de Colombia en pesos), tiene votos
-suficientes (Slickdeals) y su marca no llenó ya sus 2 tarjetas del día en ese tema. Un interés de David
-salta todo menos la primera. La lista de marcas es una para todos los temas, tecnología incluida. Pisos,
-exclusiones y marcas están en `[merit]` de `config/topics.toml`. Lo descartado queda visto y no va al
-resumen de la noche; el log `channel_filtered` cuenta cada motivo.
+excluido, es de una marca conocida (salvo que la venda una tienda de Colombia en pesos) y su marca no
+llenó ya sus 3 tarjetas del día en ese tema. Un interés de David salta todo menos la primera. La lista de
+marcas es una para todos los temas, tecnología incluida. Pisos, exclusiones y marcas están en `[merit]` de
+`config/topics.toml`. Lo descartado queda visto y no va al resumen de la noche; el log `channel_filtered`
+cuenta cada motivo.
 
 En el rastreo: un «error de precio» exige estar por debajo del mínimo ya visto y 14 días de historia, la
 misma rebaja no vuelve en 30 días, y eBay sale solo con un interés y desde US$50.
 
 ## Alternativas consideradas
 
+- Pedir votos en Slickdeals (≥ 30): su feed los trae · no separan lo bueno de lo malo, y lo recién publicado
+  tiene pocos (10 de 24 ofertas del feed real no llegaban, entre ellas una impresora 3D) · costo de revertir
+  nulo.
 - Solo subir precio y bajar el tope: una línea · no quita lo genérico de US$20 a 60, que es la mayoría ·
   costo de revertir nulo.
 - Puntaje por marca, precio, cupón y votos: más matiz · nadie puede decir por qué salió o no una oferta y

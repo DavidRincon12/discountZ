@@ -594,7 +594,7 @@ topic = "ferreteria"
 
 # ───────────── Qué oferta de los canales vale una tarjeta (ADR 0023)
 # Orden: `unusable`; un interés de David pasa; y si no, tema en `card`, piso de precio,
-# `excluded`, marca de `brands` (una tienda de Colombia en pesos no la necesita) y votos.
+# `excluded` y marca de `brands` (una tienda de Colombia en pesos no la necesita).
 # `brands`: el nombre como aparece en los títulos, sin importar mayúsculas, tildes ni signos; una
 # marca que se escribe de varias formas va entre corchetes. Cuenta la palabra exacta y solo antes
 # del uso: «Filtro para Dyson» no es Dyson, y por eso los juegos llevan también «para PlayStation».
@@ -603,8 +603,7 @@ topic = "ferreteria"
 # Al quitar o agregar algo, `tests/unit/test_merit_labels.py` dice qué ofertas reales cambian.
 
 [merit]
-min_score = 30  # votos de Slickdeals; con menos, se mira otra vez en la lectura siguiente
-brand_cards = 2  # tarjetas de la misma marca y tema en 24 horas
+brand_cards = 3  # tarjetas de la misma marca y tema en 24 horas
 
 brands = [
   # Tecnología

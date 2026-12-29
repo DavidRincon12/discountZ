@@ -50,7 +50,6 @@ MERIT = MeritRules(
     brands=(compile_brand(["Stanley"]), compile_brand(["Bosch"])),
     unusable=(compile_phrase("S&S"),),
     excluded=(compile_phrase("usado"),),
-    min_score=30,
     brand_cards=2,
 )
 STRICT = replace(PROFILE, merit=MERIT)
@@ -67,7 +66,6 @@ def deal(
     age: timedelta = timedelta(minutes=5),
     price: int = 1200,
     hashtags: tuple[str, ...] = ("cocina",),
-    score: int | None = None,
 ) -> ChannelPost:
     return ChannelPost(
         channel=channel,
@@ -80,7 +78,6 @@ def deal(
         hashtags=hashtags,
         image_url=None,
         link=SafeUrl.parse(f"https://t.me/x/{post_id}", frozenset({"t.me"})),
-        score=score,
     )
 
 
@@ -495,17 +492,6 @@ def test_filtered_deal_is_not_recounted_nor_an_original(db: psycopg.Connection) 
     assert run(db, FakeChannel("tg_descuentoshome", [page(same)]), now=later).sent == 1
 
 
-def test_low_score_deal_is_looked_at_again(db: psycopg.Connection) -> None:
-    """Una oferta recién publicada tiene pocos votos: sale cuando los reúne, no se pierde."""
-    code = "slickdeals_amazon"
-    repo.save_channel_cursor(db, code, 1, T - timedelta(minutes=10))
-    new = deal(code, 400, title="Taladro Bosch 20V", price=5000, hashtags=TOOLS, score=29)
-    assert run(db, FakeChannel(code, [page(new)]), topics=STRICT).sent == 0
-    assert repo.channel_post_ids(db, code, [400]) == set()
-    voted = FakeChannel(code, [page(replace(new, score=30))])
-    assert run(db, voted, topics=STRICT, now=T + timedelta(minutes=30)).sent == 1
-
-
 def test_third_deal_of_a_brand_waits_for_another_day(db: psycopg.Connection) -> None:
     """Diez vasos Stanley el mismo día no dicen más que dos."""
     code = "tg_descuentostech"
@@ -585,7 +571,7 @@ def test_interest_post_in_a_non_card_topic_is_sent(db: psycopg.Connection) -> No
 
 
 def test_interest_skips_every_rule_except_what_cannot_be_bought(db: psycopg.Connection) -> None:
-    """Barato, sin marca, excluido, con dos votos o tercero de su marca: un interés sale igual."""
+    """Barato, sin marca, excluido o tercero de su marca: un interés sale igual."""
     code = "tg_descuentostech"
     repo.save_channel_cursor(db, code, 100, T - timedelta(hours=1))
     stanley = [
@@ -594,7 +580,7 @@ def test_interest_skips_every_rule_except_what_cannot_be_bought(db: psycopg.Conn
     ]
     meters = [
         deal(code, 103, title="AstroAI Digital Multimeter", price=900),
-        deal(code, 104, title="Multímetro Stanley usado", price=4000, score=2),
+        deal(code, 104, title="Multímetro Stanley usado", price=4000),
         deal(code, 105, title="Multimeter 6000 Counts w/ S&S", price=4000),
     ]
     page_ = page(*stanley, *meters)

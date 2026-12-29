@@ -81,8 +81,7 @@ En orden; el primero que aplica es el motivo:
 | `cheap` | Menos de US$10 o $40.000 en tecnología y libros; US$15 o $60.000 en lo demás | No |
 | `excluded` | Niños y bebés, ropa íntima, Navidad y fiestas, licencias de reventa | No |
 | `no_brand` | Sin una marca de la lista antes de su uso («Filtro para Dyson» no es Dyson), salvo que la venda una tienda de Colombia en pesos | No |
-| `low_score` | Slickdeals con menos de 30 votos; no se marca: se mira otra vez en la lectura siguiente | No |
-| `brand_cap` | Ya salieron 2 de esa marca y tema en 24 h | No |
+| `brand_cap` | Ya salieron 3 de esa marca y tema en 24 h | No |
 
 La lista de marcas es una sola para todos los temas: repartida por tema, una consola que cae en «otros»
 o unos tenis en «deportes» se perdían por el tema y no por la marca. La tecnología también la exige: de
@@ -96,7 +95,12 @@ Lo descartado queda visto (`baseline`) y no va al resumen de la noche. El log
 0,5) en los últimos 7 días es duplicada si cuesta entre 97 % y 110 % de aquella. La consulta trae solo las
 filas de esa franja de precio, no la ventana entera (egress).
 
-**9to5Toys:** se saltan los resúmenes («24 Days of Deals – Day 16»).
+**9to5Toys:** se saltan los resúmenes («24 Days of Deals – Day 16», «Electrified Weekly – …») y el precio
+atado a otra compra («$25 w/ Fold 8 purchase»).
+
+**Los votos de Slickdeals no filtran** (se descartó al implementar): una oferta recién publicada tiene
+pocos, y en el feed real las buenas (una impresora 3D con 21, unos adidas con 22) y las malas tienen los
+mismos. Un tope de 2 por marca dejaba fuera consolas y fuentes de poder; con 3 salen 5 más al día.
 
 ### 5.2 Rastreo: `domain/catalog.py`
 

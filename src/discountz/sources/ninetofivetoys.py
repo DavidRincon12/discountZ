@@ -39,10 +39,12 @@ _OWN_SITES = ("9to5toys.com", "9to5mac.com", "9to5google.com", "electrek.co")
 # Miles con coma en grupos de 3; un monto seguido de «,dígito» no es legible y no se toma.
 _AMOUNT_RE = re.compile(r"\$((?:\d{1,3}(?:,\d{3})+|\d++)(?:\.\d{1,2})?)(?!,\d)")
 # Lo que sigue al monto y lo vuelve ahorro («$50 off», «$100 Amazon gift card», «$30 back»),
-# cuota («$15/mo») o comparación («$120 under the list price»), no el precio.
+# cuota («$15/mo»), comparación («$120 under the list price») o precio atado a otra compra
+# («$25 w/ Fold 8 purchase»), no el precio.
 _SAVING_AFTER_RE = re.compile(
     r"^\s*(?:(?:[\w.+-]+\s+){0,2}(?:off|savings?|discount|credit|gift|back|rebate)\b"
-    r"|(?:less|under)\b|/\s*(?:mo|month|yr|year)\b|(?:per|a)\s+(?:month|year)\b)",
+    r"|(?:less|under)\b|/\s*(?:mo|month|yr|year)\b|(?:per|a)\s+(?:month|year)\b"
+    r"|w/\s+(?:\S+\s+){1,4}purchase\b)",
     re.IGNORECASE,
 )
 _BEFORE_PRICE_RE = re.compile(
@@ -53,6 +55,8 @@ _ROUNDUP_RE = re.compile(
     r"\b(?:from|starting(?:\s+(?:down\s+)?at)?|under|as\s+low\s+as)(?:\s+(?:just|only))?\s*$",
     re.IGNORECASE,
 )
+# «24 Days of Deals – Day 16: …» y «Electrified Weekly – …»: muchas ofertas en un post.
+_DIGEST_RE = re.compile(r"\bdays\s+of\b.*\bday\s+\d+\b|\bweekly\s+[–—-]", re.IGNORECASE)
 _ID_RE = re.compile(r"^\d{1,12}$")
 _IMG_RE = re.compile(r"<img\b[^>]*\bsrc=[\"']([^\"']+)[\"']", re.IGNORECASE)
 _HREF_RE = re.compile(r"<a\b[^>]*\bhref=[\"']([^\"']+)[\"']", re.IGNORECASE)
@@ -63,6 +67,8 @@ _COUPON_RE = re.compile(r"\bcode\s+[\"“”']?([A-Z0-9]{4,20})\b")
 
 def price_from_title(title: str) -> Money | None:
     """El precio del título, o `None` si solo trae ahorros, precios de antes o es un resumen."""
+    if _DIGEST_RE.search(title):
+        return None
     candidates: list[str] = []
     for m in _AMOUNT_RE.finditer(title):
         before, after = title[: m.start()], title[m.end() :]

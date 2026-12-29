@@ -44,7 +44,6 @@ RULES = MeritRules(
     ),
     unusable=(compile_phrase("S&S"), compile_phrase("gift card")),
     excluded=(compile_phrase("para niño"), compile_phrase("brasier")),
-    min_score=30,
     brand_cards=2,
 )
 
@@ -55,7 +54,6 @@ def _post(
     currency: Currency = Currency.USD,
     *,
     local: bool = False,
-    score: int | None = None,
 ) -> ChannelPost:
     return ChannelPost(
         channel="tg_clubgratis",
@@ -69,7 +67,6 @@ def _post(
         image_url=None,
         link=_LINK,
         local=local,
-        score=score,
     )
 
 
@@ -117,16 +114,6 @@ def test_local_store_needs_no_brand_but_keeps_the_floor() -> None:
     assert _reason(_post(title, 60_000, Currency.COP, local=True)) is None
     assert _reason(_post(title, 59_999, Currency.COP, local=True)) == "cheap"
     assert _reason(_post("Chaqueta para niños", 90_000, Currency.COP, local=True)) == "excluded"
-
-
-@pytest.mark.parametrize(("score", "expected"), [(None, None), (30, None), (29, "low_score")])
-def test_votes_below_the_minimum_are_rejected(score: int | None, expected: str | None) -> None:
-    assert _reason(_post("Levi's 501", score=score)) == expected
-
-
-def test_low_score_is_the_last_reason() -> None:
-    # Es el único que no se marca como visto (se mira otra vez): la basura no puede quedar ahí.
-    assert _reason(_post("Chaqueta de franela", score=3)) == "no_brand"
 
 
 @pytest.mark.parametrize(
@@ -184,7 +171,7 @@ def test_similar_titles_are_not_unusable(title: str) -> None:
 
 def test_empty_rules_let_everything_pass() -> None:
     rules = MeritRules()
-    post = _post("Set x3 para niños w/ S&S", 1, score=0)
+    post = _post("Set x3 para niños w/ S&S", 1)
     assert rejection(post, "otros", "card", rules) is None
     assert not is_unusable(post.title, rules)
     assert brand_of(post.title, rules) is None

@@ -86,6 +86,20 @@ def item(
         ("Anker charger drops to $24, plus more", 2400),
         ("Mint Mobile service from scratch at $15/mo", None),
         ("Streaming plan at $1,2 for today", None),
+        # Resúmenes de muchas ofertas: el primer precio no es el de «la» oferta.
+        (
+            "Best Buy 24 Days of Deals – Day 16: Acer RTX 5060 gaming laptop $625 off, "
+            "LG gram Book at $380, JBL PartyBox deals, more",
+            None,
+        ),
+        ("Best Buy 12 Days of Gaming – Day 11 deals: 50% off Tōkon, NBA 2K27 $25, more", None),
+        (
+            "Electrified Weekly – Yozma IN 11 Pro e-dirt bike exclusive $395 launch deal, "
+            "Bluetti Elite 200 Mini 2,010Wh power station",
+            None,
+        ),
+        ("This Garmin watch gets 11 days of battery life, now $199", 19900),
+        ("Galaxy Buds 4 Pro back at all-time low, or for just $25 w/ Fold 8 purchase", None),
     ],
 )
 def test_price_from_title(title: str, minor: int | None) -> None:
