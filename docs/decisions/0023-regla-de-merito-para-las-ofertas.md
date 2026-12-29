@@ -23,6 +23,9 @@ cuenta cada motivo.
 En el rastreo: un «error de precio» exige estar por debajo del mínimo ya visto y 14 días de historia, la
 misma rebaja no vuelve en 30 días, y eBay sale solo con un interés y desde US$50.
 
+La regla solo sirve si una fuente no se calla sola, así que un canario agotado o retirado ya no la marca
+rota: la tienda respondió bien. Solo la rompe un precio fuera de rango o una lectura fallida.
+
 ## Alternativas consideradas
 
 - Pedir votos en Slickdeals (≥ 30): su feed los trae · no separan lo bueno de lo malo, y lo recién publicado
@@ -37,12 +40,15 @@ misma rebaja no vuelve en 30 días, y eBay sale solo con un interés y desde US$
 
 ## Consecuencias
 
-Se gana un grupo de ~105 ofertas al día que se puede leer y un filtro que se ajusta sin tocar código. Se
-sacrifica la marca desconocida buena que no toca un interés, y la lista de marcas hay que ampliarla a mano.
+Se gana un grupo que se puede leer y un filtro que se ajusta sin tocar código. Al repetir 9 días de
+publicaciones reales salen 55 tarjetas al día de los canales (antes ~176), y las reglas del rastreo dejan
+27 de 59: unas 82, más lo que sumen Éxito y Homecenter, que llevaban semanas callados. Se sacrifica la
+marca desconocida buena que no toca un interés, y la lista de marcas hay que ampliarla a mano.
 
 ## Cuándo revisar
 
-- Se sostiene con (hoy): ~250 publicaciones de canales al día, ~300 marcas en la lista y 349 ofertas
-  etiquetadas a mano (`tests/unit/test_merit_labels.py`: 96 % de la basura fuera, 98 % de lo bueno dentro).
+- Se sostiene con (hoy): ~240 publicaciones de canales al día, 306 marcas en la lista y 349 ofertas
+  etiquetadas a mano (`tests/unit/test_merit_labels.py`: 99 % de la basura fuera y 98 % de lo bueno dentro,
+  medido sobre las mismas ofertas con que se ajustaron las listas).
 - Revisar si: salen menos de 60 o más de 150 al día durante una semana, o David pide de vuelta ofertas que
   `no_brand` está quitando.

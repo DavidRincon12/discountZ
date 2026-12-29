@@ -27,8 +27,9 @@ Y tres fuentes calladas por fallas nuestras, no por bloqueos:
 
 ## 2. Metas
 
-- De ~260 a ~105 mensajes con ofertas al día («Equilibrado»), sin perder intereses, marcas
-  conocidas (también en tecnología) ni bajadas de tiendas de Colombia.
+- De ~260 a ~105 mensajes con ofertas al día («Equilibrado», lo que eligió David), sin perder
+  intereses, marcas conocidas (también en tecnología) ni bajadas de tiendas de Colombia. La repetición
+  final da 55 de canales y 27 del rastreo, más lo que sumen las fuentes revividas.
 - Que una fuente no pueda quedar muda por un producto agotado, una página ilegible o un cursor viejo.
 - Cero avisos que no piden nada de David.
 - Bajar ≥ 80 % las filas que devuelve la BD, para que el rastreo vuelva a su ritmo completo
@@ -113,13 +114,17 @@ mismos. Un tope de 2 por marca dejaba fuera consolas y fuentes de poder; con 3 s
 
 Se agregan exclusiones medidas en las tarjetas reales (soporte de tableta, bicicleta de spinning,
 «Mickey Mouse», casco de bicicleta, rompecabezas «jigsaw»…) y palabras de temas que hoy caen en «otros».
+Si dos intereses empatan en largo gana el que el título nombra primero: en «Audífonos Bluetooth … soporte
+de celular» lo que se vende son los audífonos.
 
 ## 6. Avisos
 
 - Un seguimiento automático no responde «Siguiendo p…» ni «No encontré el producto».
 - La salud avisa solo al pasar de sana a no sana y al revés; el detalle sigue en el resumen diario.
 - `[telegram] forum_topics = false`: sin id de tema, sin aviso de temas que faltan y sin la segunda
-  línea del error de precio.
+  línea del error de precio; `/temas` responde que están apagados, en vez de crear temas que nadie usa.
+
+Con la regla nueva, los 109 avisos de salud de esos 30 días habrían sido 18.
 
 ## 7. Rendimiento (PR 2, migración 0022)
 
@@ -151,7 +156,7 @@ publiquen. El PR 2 pide correr `migrate`; su migración solo crea índices y una
 
 ## 11. Decisiones tomadas por mí (David puede cambiarlas)
 
-- «Equilibrado», mientras David responde la tarjeta del hilo; «Estricto» y «Suave» son solo valores de
+- «Equilibrado» era mi supuesto y David lo eligió el 2026-12-28; «Estricto» y «Suave» son solo valores de
   `config/topics.toml`.
 - La lista de marcas sale de las 4.268 tarjetas revisadas; se amplía con un PR de una línea.
 - Una marca de tecnología desconocida no sale si no toca un interés: con `/interes` o sumándola a la
